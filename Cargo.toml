@@ -35,6 +35,7 @@ futures-util = { version = "0.3", default-features = false }
 once_cell = "1.21.3"
 notify = "8.2"
 wayland-client = { version = "0.31.11", features = ["log"] }
+wayland-protocols = { version = "0.32.12", features = ["client", "staging"] }
 wayland-protocols-wlr = { version = "0.3.9", features = ["client"] }
 wayland-scanner = { version = "0.31.7" }
 wayland-backend = { version = "0.3.11" }

@@ -16,6 +16,7 @@ use crate::core::runtime_state::RuntimeState;
 pub mod color;
 pub mod hyprland;
 pub mod hyprsunset;
+pub mod output;
 pub mod wayland;
 
 /// How a backend learns that its set of outputs changed. A `Delegated` backend

@@ -2,7 +2,7 @@
 
 use anyhow::Result;
 
-type Xy = [f64; 2];
+pub type Xy = [f64; 2];
 type Uv = [f64; 2];
 type Xyz = [f64; 3];
 type Rgb = [f64; 3];

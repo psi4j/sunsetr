@@ -5,6 +5,8 @@
 //! temperature to RGB comes from the shared color module applied as per-channel gamma
 //! tables. All connected outputs are discovered at startup and
 //! updated together, and outputs added or removed at runtime are handled dynamically.
+//! Each output's transfer function, primaries and peak luminance are read through
+//! wp-color-management-v1 if the compositor advertises it.
 
 use anyhow::Result;
 use std::collections::{HashMap, HashSet};
@@ -25,12 +27,14 @@ use crate::common::error::Silent;
 use crate::config::Config;
 
 use super::color;
+use super::output::OutputColors;
 
 /// Wayland gamma-control backend for compositors that implement wlr-gamma-control-unstable-v1.
 pub struct WaylandBackend {
     connection: Connection,
     event_queue: EventQueue<State>,
     state: State,
+    colors: OutputColors,
     debug_enabled: bool,
     // Stored so hotplugged outputs can be re-applied without recomputing from state
     current_temperature: u32,
@@ -134,7 +138,21 @@ impl WaylandBackend {
             return Err(Silent.into());
         }
 
+        let mut colors = OutputColors::new(&connection, debug_enabled);
+        colors.sync(state.outputs.iter().map(|o| &o.output));
+        colors.settle();
+        colors.take_changed();
+
         if debug_enabled {
+            if colors.available() {
+                for output in &state.outputs {
+                    log_debug!(
+                        "Output '{}' color encoding: {}",
+                        output.name,
+                        colors.color(&output.output).summary()
+                    );
+                }
+            }
             log_debug!(
                 "Initialized gamma control for {} output(s)",
                 state.outputs.len()
@@ -145,6 +163,7 @@ impl WaylandBackend {
             connection,
             event_queue,
             state,
+            colors,
             debug_enabled,
             current_temperature: 6500,
             current_gamma_percent: 100.0,
@@ -359,6 +378,24 @@ impl ColorTemperatureBackend for WaylandBackend {
 
             // Roundtrip to receive the new outputs' gamma_size events
             let _ = self.event_queue.roundtrip(&mut self.state);
+        }
+
+        // Switching between SDR and HDR changes an output's image description without
+        // recreating its gamma control, so every output is checked on every poll.
+        self.colors
+            .sync(self.state.outputs.iter().map(|o| &o.output));
+        self.colors.refresh();
+        for changed in self.colors.take_changed() {
+            if let Some(output) = self.state.outputs.iter_mut().find(|o| o.output == changed) {
+                if self.debug_enabled {
+                    log_debug!(
+                        "Output '{}' color encoding changed: {}",
+                        output.name,
+                        self.colors.color(&changed).summary()
+                    );
+                }
+                output.needs_apply = true;
+            }
         }
 
         let needs_any_apply = self
