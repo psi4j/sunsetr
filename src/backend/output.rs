@@ -37,7 +37,7 @@ const SETTLE_ROUNDTRIPS: usize = 10;
 pub type Primaries = [Xy; 4];
 
 #[rustfmt::skip]
-const PRIMARIES_REC709: Primaries = [
+pub const PRIMARIES_REC709: Primaries = [
     [0.64,   0.33  ],
     [0.30,   0.60  ],
     [0.15,   0.06  ],
@@ -45,7 +45,7 @@ const PRIMARIES_REC709: Primaries = [
 ];
 
 #[rustfmt::skip]
-const PRIMARIES_BT2020: Primaries = [
+pub const PRIMARIES_BT2020: Primaries = [
     [0.708,  0.292 ],
     [0.170,  0.797 ],
     [0.131,  0.046 ],
@@ -411,7 +411,7 @@ fn transfer_from_named(tf: WEnum<NamedTf>) -> Transfer {
 }
 
 /// Whether every coordinate agrees within 1e-4.
-fn primaries_match(a: &Primaries, b: &Primaries) -> bool {
+pub fn primaries_match(a: &Primaries, b: &Primaries) -> bool {
     a.as_flattened()
         .iter()
         .zip(b.as_flattened())

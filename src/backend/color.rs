@@ -2,6 +2,8 @@
 
 use anyhow::Result;
 
+use super::output::{OutputColor, PRIMARIES_REC709, Primaries, Transfer, primaries_match};
+
 pub type Xy = [f64; 2];
 type Uv = [f64; 2];
 type Xyz = [f64; 3];
@@ -41,12 +43,34 @@ const MATRIX_BRADFORD: Mat3x3 = [
 const MATRIX_REC709_TO_BRADFORD: Mat3x3 = matrix_multiply(MATRIX_BRADFORD, MATRIX_REC709_TO_XYZ);
 const MATRIX_BRADFORD_TO_REC709: Mat3x3 = matrix_inverse(MATRIX_REC709_TO_BRADFORD);
 
+// SMPTE ST 2084 constants.
+const PQ_M1: f64 = 2610.0 / 16384.0;
+const PQ_M2: f64 = 2523.0 / 4096.0 * 128.0;
+const PQ_C1: f64 = 3424.0 / 4096.0;
+const PQ_C2: f64 = 2413.0 / 4096.0 * 32.0;
+const PQ_C3: f64 = 2392.0 / 4096.0 * 32.0;
+
+/// Luminance of the encoded value 1.0 in cd/m^2.
+const PQ_MAX_LUMINANCE: f64 = 10000.0;
+
 fn oetf_srgb(value: f64) -> f64 {
     if value <= 0.0031308 {
         12.92 * value
     } else {
         1.055 * value.powf(1.0 / 2.4) - 0.055
     }
+}
+
+/// SMPTE ST 2084 EOTF. Returns the luminance in units of 10000 cd/m^2.
+fn eotf_pq(value: f64) -> f64 {
+    let p = value.powf(1.0 / PQ_M2);
+    ((p - PQ_C1).max(0.0) / (PQ_C2 - PQ_C3 * p)).powf(1.0 / PQ_M1)
+}
+
+/// Inverse of [`eotf_pq`].
+fn eotf_pq_inverse(luminance: f64) -> f64 {
+    let y = luminance.powf(PQ_M1);
+    ((PQ_C1 + PQ_C2 * y) / (1.0 + PQ_C3 * y)).powf(PQ_M2)
 }
 
 fn xyz_to_rgb(xyz: Xyz, mat: Mat3x3) -> Rgb {
@@ -251,6 +275,34 @@ fn chroma_to_xyz(chroma: Xy) -> Xyz {
     [chroma[0], chroma[1], chroma_z]
 }
 
+/// Matrix from XYZ to linear RGB in the given primaries.
+///
+/// Returns [`MATRIX_XYZ_TO_REC709`] if the primaries are absent, match Rec.709, or do not
+/// define an invertible matrix.
+/// Reference: <http://www.brucelindbloom.com/index.html?Eqn_RGB_XYZ_Matrix.html>
+fn matrix_xyz_to_rgb(primaries: Option<&Primaries>) -> Mat3x3 {
+    let Some(primaries) = primaries.filter(|p| !primaries_match(p, &PRIMARIES_REC709)) else {
+        return MATRIX_XYZ_TO_REC709;
+    };
+
+    let [r, g, b, white] = primaries.map(chroma_to_xyz);
+    #[rustfmt::skip]
+    let unscaled = [
+        r[0], g[0], b[0],
+        r[1], g[1], b[1],
+        r[2], g[2], b[2],
+    ];
+    let white = white.map(|x| x / white[1]);
+    let scale = xyz_to_rgb(white, matrix_inverse(unscaled));
+    let matrix = matrix_inverse(matrix_multiply(unscaled, matrix_diag(scale)));
+
+    if matrix.iter().all(|x| x.is_finite()) {
+        matrix
+    } else {
+        MATRIX_XYZ_TO_REC709
+    }
+}
+
 /// Calculate a matrix that transforms source whitepoint to destination whitepoint
 /// in Rec709 gamut using Bradford chromatic adaptation transform.
 fn get_adaptation_matrix(src: Xyz, dst: Xyz) -> Mat3x3 {
@@ -293,13 +345,13 @@ pub fn state_to_ctm(temp: u32, brightness: f64, tint: f64) -> Mat3x3 {
     ctm
 }
 
-/// Calculate RGB values for a given color temperature.
+/// Calculate linear RGB factors for a given color temperature.
 ///
 /// Accurate from 1000K to 20000K. Approximates the Planckian locus in uv, applies
-/// a small offset to match the whitepoint exactly and converts to normalized RGB.
-/// Below about 1900K the locus leaves the Rec709 gamut and the blue factor is
-/// clamped to zero.
-fn temperature_to_rgb(temp: u32, tint: f64) -> Rgb {
+/// a small offset to match the whitepoint exactly and converts to normalized RGB
+/// through `xyz_to_rgb_matrix`. A factor is clamped to zero where the chromaticity is
+/// outside the gamut, which for blue in Rec.709 is below about 1900K.
+fn temperature_to_rgb(temp: u32, tint: f64, xyz_to_rgb_matrix: Mat3x3) -> Rgb {
     let temp_at_wp = TEMPERATURE_D65;
     let chroma_at_wp = CHROMATICITY_D65;
 
@@ -310,37 +362,34 @@ fn temperature_to_rgb(temp: u32, tint: f64) -> Rgb {
     let chroma = get_chroma_corrected(temp, temp_at_wp, chroma_at_wp, tint);
 
     let xyz = chroma_to_xyz(chroma);
-    let mut rgb = xyz_to_rgb(xyz, MATRIX_XYZ_TO_REC709);
+    let mut rgb = xyz_to_rgb(xyz, xyz_to_rgb_matrix);
 
     rgb = rgb_normalize(rgb);
 
     rgb.map(|x| x.max(0.0))
 }
 
-/// Calculate RGB values for a given color temperature and brightness.
-pub fn state_to_rgb(temp: u32, brightness: f64, tint: f64) -> Rgb {
-    let mut rgb = temperature_to_rgb(temp, tint);
-
-    rgb = rgb_scale(rgb, brightness.powf(BRIGHTNESS_POWER));
-
-    // Because RGB is not applied in linear light
-    rgb = rgb.map(oetf_srgb);
-
-    rgb
+/// Calculate linear RGB factors for a given color temperature and brightness.
+fn state_to_rgb(temp: u32, brightness: f64, tint: f64, xyz_to_rgb_matrix: Mat3x3) -> Rgb {
+    let rgb = temperature_to_rgb(temp, tint, xyz_to_rgb_matrix);
+    rgb_scale(rgb, brightness.powf(BRIGHTNESS_POWER))
 }
 
-/// RGB factors rounded to 3 decimal places, for debug-logging display only.
-pub fn get_rgb_factors(temperature: u32, tint: f64) -> Rgb {
-    let rgb = temperature_to_rgb(temperature, tint);
+/// Linear RGB factors in the output's primaries rounded to 3 decimal places for debug
+/// logging.
+pub fn get_rgb_factors(temperature: u32, tint: f64, output: &OutputColor) -> Rgb {
+    let matrix = matrix_xyz_to_rgb(output.primaries.as_ref());
+    let rgb = temperature_to_rgb(temperature, tint, matrix);
     rgb.map(|x| (x * 1000.0).round() / 1000.0)
 }
 
-/// Generate a gamma lookup table for one color channel.
+/// Generate a gamma lookup table for one color channel of an sRGB output.
 ///
-/// Applies `output = input * color_factor`, where `input` is normalized 0.0-1.0
-/// and `color_factor` (0.0-1.0) adjusts for color temperature and brightness.
-/// Output is scaled to 0-65535 for the 16-bit protocol.
-pub fn generate_gamma_table(size: usize, color_factor: f64) -> Vec<u16> {
+/// Applies `output = input * color_factor`. `input` ranges from 0.0 to 1.0 and
+/// `color_factor` is the sRGB-encoded factor for color temperature and brightness.
+/// The factor can exceed 1.0 above 100% brightness. `output` is clamped to 1.0 and
+/// scaled to 0-65535 for the 16-bit protocol.
+fn generate_gamma_table(size: usize, color_factor: f64) -> Vec<u16> {
     let mut table = Vec::with_capacity(size);
 
     for i in 0..size {
@@ -355,7 +404,31 @@ pub fn generate_gamma_table(size: usize, color_factor: f64) -> Vec<u16> {
     table
 }
 
+/// Multiply the luminance of a PQ-encoded value by `factor`.
+///
+/// `peak` is the maximum luminance of the output in units of 10000 cd/m^2. The product is
+/// limited to the higher of `peak` and the input luminance. A factor of 1.0 is the identity
+/// over the whole range.
+fn scale_pq(value: f64, factor: f64, peak: f64) -> f64 {
+    let luminance = eotf_pq(value);
+    eotf_pq_inverse((luminance * factor).min(luminance.max(peak)))
+}
+
+/// Generate a gamma lookup table for one color channel of a PQ output.
+///
+/// `factor` is linear. Output is scaled to 0-65535 for the 16-bit protocol.
+fn generate_pq_table(size: usize, factor: f64, peak: f64) -> Vec<u16> {
+    (0..size)
+        .map(|i| {
+            let value = i as f64 / (size - 1) as f64;
+            (scale_pq(value, factor, peak) * 65535.0).round() as u16
+        })
+        .collect()
+}
+
 /// Create the full R, G, B gamma tables for the wlr-gamma-control-unstable-v1 protocol.
+///
+/// An output with an unsupported transfer function is treated as sRGB.
 ///
 /// Uses f64 precision internally to minimize quantization artifacts in the final u16
 /// output. Returns the R, G, B tables concatenated as little-endian u16 bytes.
@@ -364,13 +437,21 @@ pub fn create_gamma_tables(
     temperature: u32,
     brightness: f64,
     tint: f64,
+    output: &OutputColor,
     debug_enabled: bool,
 ) -> Result<Vec<u8>> {
-    let [r, g, b] = state_to_rgb(temperature, brightness, tint);
+    let matrix = matrix_xyz_to_rgb(output.primaries.as_ref());
+    let factors = state_to_rgb(temperature, brightness, tint, matrix);
 
-    let red_table = generate_gamma_table(size, r);
-    let green_table = generate_gamma_table(size, g);
-    let blue_table = generate_gamma_table(size, b);
+    let [red_table, green_table, blue_table] = match output.transfer {
+        Transfer::Pq => {
+            let peak = output.peak_luminance.unwrap_or(PQ_MAX_LUMINANCE) / PQ_MAX_LUMINANCE;
+            factors.map(|factor| generate_pq_table(size, factor, peak))
+        }
+        Transfer::Srgb | Transfer::Unsupported(_) => {
+            factors.map(|factor| generate_gamma_table(size, oetf_srgb(factor)))
+        }
+    };
 
     if debug_enabled {
         let sample_indices = [0, 10, 128, 255];
@@ -405,10 +486,11 @@ pub fn create_gamma_tables(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::backend::output::PRIMARIES_BT2020;
 
     #[test]
     fn test_temperature_to_rgb_daylight() {
-        let [r, g, b] = state_to_rgb(6500, 1.0, 0.0);
+        let [r, g, b] = state_to_rgb(6500, 1.0, 0.0, MATRIX_XYZ_TO_REC709);
         assert!((r - 1.0).abs() < 0.01);
         assert!((g - 1.0).abs() < 0.01);
         assert!((b - 1.0).abs() < 0.01);
@@ -416,7 +498,7 @@ mod tests {
 
     #[test]
     fn test_temperature_to_rgb_warm() {
-        let [r, g, b] = state_to_rgb(3300, 1.0, 0.0);
+        let [r, g, b] = state_to_rgb(3300, 1.0, 0.0, MATRIX_XYZ_TO_REC709);
         assert!(r > g);
         assert!(g > b);
         assert!(b < 0.8);
@@ -426,7 +508,7 @@ mod tests {
     fn rgb_factors_stay_non_negative_outside_the_gamut() {
         for temp in [1000, 1500, 1900] {
             for tint in [-50.0, 0.0, 50.0] {
-                let rgb = state_to_rgb(temp, 1.0, tint);
+                let rgb = state_to_rgb(temp, 1.0, tint, MATRIX_XYZ_TO_REC709);
                 assert!(
                     rgb.iter().all(|x| *x >= 0.0),
                     "{temp}K tint {tint} gave {rgb:?}"
@@ -478,9 +560,9 @@ mod tests {
 
     #[test]
     fn tint_moves_green_against_blue() {
-        let [_, g0, b0] = temperature_to_rgb(3300, 0.0);
-        let [_, g_green, b_green] = temperature_to_rgb(3300, 5.0);
-        let [_, g_magenta, b_magenta] = temperature_to_rgb(3300, -5.0);
+        let [_, g0, b0] = temperature_to_rgb(3300, 0.0, MATRIX_XYZ_TO_REC709);
+        let [_, g_green, b_green] = temperature_to_rgb(3300, 5.0, MATRIX_XYZ_TO_REC709);
+        let [_, g_magenta, b_magenta] = temperature_to_rgb(3300, -5.0, MATRIX_XYZ_TO_REC709);
 
         assert!(g_magenta < g0 && b_magenta > b0);
         assert!(g_green > g0 && b_green < b0);
@@ -526,14 +608,14 @@ mod tests {
 
     #[test]
     fn test_temperature_to_rgb_cool() {
-        let [r, g, b] = state_to_rgb(8000, 1.0, 0.0);
+        let [r, g, b] = state_to_rgb(8000, 1.0, 0.0, MATRIX_XYZ_TO_REC709);
         assert!(b > g);
         assert!(r < b);
     }
 
     #[test]
     fn test_temperature_to_rgb_very_warm() {
-        let [r, g, b] = state_to_rgb(2000, 1.0, 0.0);
+        let [r, g, b] = state_to_rgb(2000, 1.0, 0.0, MATRIX_XYZ_TO_REC709);
         assert!(r > g);
         assert!(g > b);
         assert!(b < 0.1);
@@ -562,16 +644,167 @@ mod tests {
 
     #[test]
     fn test_create_gamma_tables() {
-        let tables = create_gamma_tables(256, 6500, 1.0, 0.0, false).unwrap();
+        let tables =
+            create_gamma_tables(256, 6500, 1.0, 0.0, &OutputColor::default(), false).unwrap();
         assert_eq!(tables.len(), 256 * 3 * 2);
     }
 
     #[test]
     fn test_precision_warm_temperatures() {
-        let [r1, g1, b1] = state_to_rgb(2000, 1.0, 0.0);
-        let [r2, g2, b2] = state_to_rgb(2001, 1.0, 0.0);
+        let [r1, g1, b1] = state_to_rgb(2000, 1.0, 0.0, MATRIX_XYZ_TO_REC709);
+        let [r2, g2, b2] = state_to_rgb(2001, 1.0, 0.0, MATRIX_XYZ_TO_REC709);
 
         // f64 precision: 1K apart must not collapse to the same RGB
         assert!(r1 != r2 || g1 != g2 || b1 != b2);
+    }
+
+    const HDR400: OutputColor = OutputColor {
+        transfer: Transfer::Pq,
+        primaries: Some(PRIMARIES_BT2020),
+        peak_luminance: Some(400.0),
+    };
+
+    fn table_values(data: &[u8]) -> Vec<u16> {
+        data.as_chunks()
+            .0
+            .iter()
+            .map(|bytes| u16::from_le_bytes(*bytes))
+            .collect()
+    }
+
+    #[test]
+    fn pq_matches_st_2084_reference_values() {
+        for (luminance, encoded) in [
+            (100.0, 0.5081),
+            (203.0, 0.5807),
+            (400.0, 0.6526),
+            (1000.0, 0.7518),
+            (10000.0, 1.0),
+        ] {
+            let actual = eotf_pq_inverse(luminance / PQ_MAX_LUMINANCE);
+            assert!((actual - encoded).abs() < 1e-4, "{luminance} gave {actual}");
+        }
+    }
+
+    #[test]
+    fn pq_round_trip_is_the_identity() {
+        for i in 0..1024 {
+            let value = i as f64 / 1023.0;
+            let actual = eotf_pq_inverse(eotf_pq(value));
+            assert!((actual - value).abs() < 1e-6, "{value} gave {actual}");
+        }
+    }
+
+    #[test]
+    fn pq_scale_multiplies_luminance_by_the_factor() {
+        for factor in [0.3, 0.6, 0.9, 1.0] {
+            for i in 1..1024 {
+                let value = i as f64 / 1023.0;
+                let ratio = eotf_pq(scale_pq(value, factor, 0.04)) / eotf_pq(value);
+                assert!(
+                    (ratio - factor).abs() < 1e-3,
+                    "entry {i}, factor {factor} gave {ratio}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn pq_scale_is_limited_to_the_peak_or_the_input() {
+        for i in 1..1024 {
+            let value = i as f64 / 1023.0;
+            let input = eotf_pq(value) * PQ_MAX_LUMINANCE;
+            let output = eotf_pq(scale_pq(value, 4.59, 0.04)) * PQ_MAX_LUMINANCE;
+            let expected = (input * 4.59).min(input.max(400.0));
+            assert!(
+                (output - expected).abs() <= expected * 1e-3,
+                "{input} cd/m^2 gave {output}, expected {expected}"
+            );
+        }
+    }
+
+    #[test]
+    fn pq_table_is_the_identity_at_the_whitepoint() {
+        for size in [256, 1024] {
+            let data = create_gamma_tables(size, 6500, 1.0, -4.0, &HDR400, false).unwrap();
+            for (i, value) in table_values(&data).into_iter().enumerate() {
+                let input = (i % size) as f64 / (size - 1) as f64;
+                assert_eq!(value, (input * 65535.0).round() as u16, "entry {i}");
+            }
+        }
+    }
+
+    #[test]
+    fn rec709_primaries_select_the_constant_matrix() {
+        assert_eq!(matrix_xyz_to_rgb(None), MATRIX_XYZ_TO_REC709);
+        assert_eq!(
+            matrix_xyz_to_rgb(Some(&PRIMARIES_REC709)),
+            MATRIX_XYZ_TO_REC709
+        );
+    }
+
+    #[test]
+    fn degenerate_primaries_select_the_constant_matrix() {
+        for primaries in [[[0.0; 2]; 4], [[0.3127, 0.3290]; 4]] {
+            assert_eq!(matrix_xyz_to_rgb(Some(&primaries)), MATRIX_XYZ_TO_REC709);
+        }
+    }
+
+    #[test]
+    fn factors_produce_the_target_chromaticity_in_every_gamut() {
+        const PANEL: Primaries = [
+            [0.651367, 0.332031],
+            [0.306641, 0.630859],
+            [0.150391, 0.059570],
+            [0.313477, 0.329102],
+        ];
+
+        for primaries in [PRIMARIES_REC709, PRIMARIES_BT2020, PANEL] {
+            let matrix = matrix_xyz_to_rgb(Some(&primaries));
+            for temp in [2000, 3000, 4000, 5000, 8000] {
+                let rgb = temperature_to_rgb(temp, -4.0, matrix);
+                let [x, y, z] = xyz_to_rgb(rgb, matrix_inverse(matrix));
+                let sum = x + y + z;
+                let [tx, ty] = get_chroma_corrected(temp, TEMPERATURE_D65, CHROMATICITY_D65, -4.0);
+                assert!(
+                    (x / sum - tx).abs() < 1e-9 && (y / sum - ty).abs() < 1e-9,
+                    "{temp}K in {primaries:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn srgb_table_values_at_3000k() {
+        let output = OutputColor {
+            primaries: Some(PRIMARIES_REC709),
+            ..OutputColor::default()
+        };
+        let data = create_gamma_tables(1024, 3000, 1.0, -4.0, &output, false).unwrap();
+        let values = table_values(&data);
+
+        for (channel, expected) in [
+            [0, 640, 8199, 16335],
+            [0, 454, 5813, 11582],
+            [0, 298, 3823, 7616],
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let actual = [0, 10, 128, 255].map(|i| values[channel * 1024 + i]);
+            assert_eq!(actual, expected, "channel {channel}");
+        }
+    }
+
+    #[test]
+    fn unsupported_transfer_functions_use_the_srgb_table() {
+        let unsupported = OutputColor {
+            transfer: Transfer::Unsupported(13),
+            ..OutputColor::default()
+        };
+        assert_eq!(
+            create_gamma_tables(256, 3000, 0.9, -4.0, &unsupported, false).unwrap(),
+            create_gamma_tables(256, 3000, 0.9, -4.0, &OutputColor::default(), false).unwrap()
+        );
     }
 }

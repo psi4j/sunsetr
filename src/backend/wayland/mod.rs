@@ -5,11 +5,10 @@
 //! temperature to RGB comes from the shared color module applied as per-channel gamma
 //! tables. All connected outputs are discovered at startup and
 //! updated together, and outputs added or removed at runtime are handled dynamically.
-//! Each output's transfer function, primaries and peak luminance are read through
-//! wp-color-management-v1 if the compositor advertises it.
+//! The gamma tables are computed for each output's transfer function, primaries, and peak
+//! luminance. These are read through wp-color-management-v1 if the compositor advertises it.
 
 use anyhow::Result;
-use std::collections::{HashMap, HashSet};
 use std::os::fd::AsFd;
 use std::sync::atomic::AtomicBool;
 
@@ -211,39 +210,7 @@ impl WaylandBackend {
             log_pipe!();
             log_debug!("Applying gamma to {} output(s)", outputs_to_update.len());
             log_decorated!("Creating gamma tables...");
-            log_indented!(
-                "temp={}K, gamma={:.0}%, RGB factors={:?}",
-                temperature,
-                gamma * 100.0,
-                color::get_rgb_factors(temperature, tint)
-            );
-        }
-
-        // Different monitors can have different gamma_size values (e.g. 256 vs 1024)
-        let unique_gamma_sizes: HashSet<usize> = self
-            .state
-            .outputs
-            .iter()
-            .filter(|o| o.needs_apply && o.gamma_control.is_some() && o.gamma_size.is_some())
-            .map(|o| o.gamma_size.unwrap())
-            .collect();
-
-        // Generate one gamma table per unique size, not per output (outputs often share a size)
-        let mut gamma_data_cache: HashMap<usize, Vec<u8>> = HashMap::new();
-
-        for &gamma_size in &unique_gamma_sizes {
-            let gamma_data = color::create_gamma_tables(
-                gamma_size,
-                temperature,
-                gamma,
-                tint,
-                self.debug_enabled && gamma_data_cache.is_empty(), // Debug output only once
-            )?;
-            gamma_data_cache.insert(gamma_size, gamma_data);
-        }
-
-        if self.debug_enabled {
-            log_decorated!("Setting gamma via Wayland protocol");
+            log_indented!("temp={}K, gamma={:.0}%", temperature, gamma * 100.0);
         }
 
         // Keep temp files alive until after event dispatch
@@ -259,14 +226,29 @@ impl WaylandBackend {
             if let (Some(gamma_control), Some(output_gamma_size)) =
                 (&output_info.gamma_control, output_info.gamma_size)
             {
-                let gamma_data = gamma_data_cache.get(&output_gamma_size).ok_or_else(|| {
-                    anyhow::anyhow!("Gamma data not found for size {}", output_gamma_size)
-                })?;
+                let output_color = self.colors.color(&output_info.output);
+
+                if self.debug_enabled {
+                    log_decorated!(
+                        "Output '{}' RGB factors: {:?}",
+                        output_info.name,
+                        color::get_rgb_factors(temperature, tint, &output_color)
+                    );
+                }
+
+                let gamma_data = color::create_gamma_tables(
+                    output_gamma_size,
+                    temperature,
+                    gamma,
+                    tint,
+                    &output_color,
+                    self.debug_enabled,
+                )?;
 
                 let mut temp_file = tempfile::tempfile()
                     .map_err(|e| anyhow::anyhow!("Failed to create temporary file: {}", e))?;
 
-                std::io::Write::write_all(&mut temp_file, gamma_data)
+                std::io::Write::write_all(&mut temp_file, &gamma_data)
                     .map_err(|e| anyhow::anyhow!("Failed to write gamma data: {}", e))?;
 
                 std::io::Write::flush(&mut temp_file)
