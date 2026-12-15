@@ -328,52 +328,51 @@ fn adaptive_interval_uses_coordinate_frame_for_geo() {
     assert_eq!(interval, 36, "interval at the window midpoint");
 }
 
+/// An output object that is not backed by a compositor.
+fn inert_output() -> WlOutput {
+    let (stream, _) = std::os::unix::net::UnixStream::pair().unwrap();
+    let connection = Connection::from_socket(stream).unwrap();
+    WlOutput::inert(connection.backend().downgrade())
+}
+
 #[test]
 fn watcher_reports_an_output_arriving() {
     let mut state = super::HotplugWatcherState::default();
-    state.on_global(7, "wl_output");
+    state.add_output(7, inert_output());
     assert!(state.take_changed());
     assert!(!state.take_changed(), "take_changed must clear the flag");
 }
 
 #[test]
-fn watcher_ignores_globals_that_are_not_outputs() {
-    let mut state = super::HotplugWatcherState::default();
-    state.on_global(3, "wl_seat");
-    state.on_global(4, "zwlr_gamma_control_manager_v1");
-    assert!(!state.take_changed());
-}
-
-#[test]
 fn watcher_reports_a_known_output_leaving() {
     let mut state = super::HotplugWatcherState::default();
-    state.on_global(7, "wl_output");
+    state.add_output(7, inert_output());
     state.take_changed();
 
-    state.on_global_remove(7);
+    state.remove_output(7);
     assert!(state.take_changed());
 }
 
 #[test]
 fn watcher_ignores_removal_of_a_name_that_was_not_an_output() {
     let mut state = super::HotplugWatcherState::default();
-    state.on_global(7, "wl_output");
+    state.add_output(7, inert_output());
     state.take_changed();
 
-    state.on_global_remove(3);
+    state.remove_output(3);
     assert!(!state.take_changed());
 }
 
 #[test]
 fn watcher_does_not_report_the_same_output_leaving_twice() {
     let mut state = super::HotplugWatcherState::default();
-    state.on_global(7, "wl_output");
+    state.add_output(7, inert_output());
     state.take_changed();
 
-    state.on_global_remove(7);
+    state.remove_output(7);
     assert!(state.take_changed());
 
-    state.on_global_remove(7);
+    state.remove_output(7);
     assert!(!state.take_changed());
 }
 

@@ -22,8 +22,9 @@ pub mod wayland;
 /// How a backend learns that its set of outputs changed. A `Delegated` backend
 /// leaves output tracking to the process it drives, so the main loop never
 /// calls its `poll_hotplug`. A `WaylandRegistry` backend sees outputs as
-/// `wl_output` registry globals, so a watcher thread waits on the registry and
-/// the main loop polls only while the watcher is unavailable.
+/// `wl_output` registry globals, so a watcher thread waits for registry and
+/// image description events. The main loop polls at an interval only while the
+/// watcher is unavailable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HotplugMode {
     Delegated,
@@ -80,8 +81,8 @@ pub trait ColorTemperatureBackend {
 
     fn backend_name(&self) -> &'static str;
 
-    /// Perform a quick, non-blocking hotplug poll and apply if needed.
-    /// Default no-op. Backends that support dynamic outputs can override.
+    /// Check for new, removed, and changed outputs and apply the current values where
+    /// needed. Blocks until the compositor replies. Default no-op.
     fn poll_hotplug(&mut self) -> Result<()> {
         Ok(())
     }
@@ -234,7 +235,7 @@ pub fn create_backend(
     config: &Config,
     debug_enabled: bool,
     geo_times: Option<&crate::geo::times::GeoTimes>,
-    initial_values: Option<(u32, f64)>, // Optional pre-calculated (temp, gamma) for optimization
+    initial_values: Option<(u32, f64)>,
 ) -> Result<Box<dyn ColorTemperatureBackend>> {
     match backend_type {
         BackendType::Hyprland => Ok(

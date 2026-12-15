@@ -15,7 +15,7 @@ mod tests;
 
 use anyhow::Result;
 use std::{
-    collections::HashSet,
+    collections::HashMap,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -25,8 +25,17 @@ use std::{
 };
 
 use wayland_client::{
-    Connection, Dispatch, QueueHandle,
-    protocol::wl_registry::{Event as RegistryEvent, WlRegistry},
+    Connection, Dispatch, Proxy, QueueHandle,
+    protocol::{
+        wl_output::{Event as WlOutputEvent, WlOutput},
+        wl_registry::{Event as RegistryEvent, WlRegistry},
+    },
+};
+use wayland_protocols::wp::color_management::v1::client::{
+    wp_color_management_output_v1::{
+        Event as ColorManagementOutputEvent, WpColorManagementOutputV1,
+    },
+    wp_color_manager_v1::{Event as ColorManagerEvent, WpColorManagerV1},
 };
 
 use crate::{
@@ -51,30 +60,61 @@ const BOUNDARY_SLEEP_OVERSHOOT: Duration = Duration::from_millis(50);
 /// poll is a Wayland roundtrip that wakes the compositor as well.
 const HOTPLUG_POLL_INTERVAL: Duration = Duration::from_secs(1);
 
-/// Registry-only state for the hotplug watcher thread. Registry names are
-/// shared across interfaces, so the set of names known to be outputs is what
-/// lets a `GlobalRemove` be attributed without binding the output.
+/// State for the hotplug watcher thread. Outputs are bound only to receive
+/// `image_description_changed`.
 #[derive(Default)]
 struct HotplugWatcherState {
-    output_globals: HashSet<u32>,
+    outputs: HashMap<u32, WatchedOutput>,
+    color_manager: Option<WpColorManagerV1>,
     changed: bool,
 }
 
+struct WatchedOutput {
+    output: WlOutput,
+    color_output: Option<WpColorManagementOutputV1>,
+}
+
 impl HotplugWatcherState {
-    fn on_global(&mut self, name: u32, interface: &str) {
-        if interface == "wl_output" {
-            self.output_globals.insert(name);
-            self.changed = true;
-        }
+    fn add_output(&mut self, name: u32, output: WlOutput) {
+        self.outputs.insert(
+            name,
+            WatchedOutput {
+                output,
+                color_output: None,
+            },
+        );
+        self.changed = true;
     }
 
-    fn on_global_remove(&mut self, name: u32) {
-        let was_output = self.output_globals.remove(&name);
-        self.changed |= was_output;
+    /// Does nothing if `name` is not the registry name of an output.
+    fn remove_output(&mut self, name: u32) {
+        let Some(watched) = self.outputs.remove(&name) else {
+            return;
+        };
+        if let Some(color_output) = watched.color_output {
+            color_output.destroy();
+        }
+        if watched.output.version() >= 3 {
+            watched.output.release();
+        }
+        self.changed = true;
     }
 
     fn take_changed(&mut self) -> bool {
         std::mem::take(&mut self.changed)
+    }
+
+    /// Create the `wp_color_management_output_v1` of each output that has none.
+    /// The compositor can advertise outputs and the color manager in either order.
+    fn watch_image_descriptions(&mut self, qh: &QueueHandle<Self>) {
+        let Some(manager) = &self.color_manager else {
+            return;
+        };
+        for watched in self.outputs.values_mut() {
+            watched
+                .color_output
+                .get_or_insert_with(|| manager.get_output(&watched.output, qh, ()));
+        }
     }
 }
 
@@ -95,18 +135,71 @@ impl Drop for WatcherAliveGuard {
 impl Dispatch<WlRegistry, ()> for HotplugWatcherState {
     fn event(
         state: &mut Self,
-        _registry: &WlRegistry,
+        registry: &WlRegistry,
         event: RegistryEvent,
+        _: &(),
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        match event {
+            RegistryEvent::Global {
+                name,
+                interface,
+                version,
+            } => {
+                match interface.as_str() {
+                    "wl_output" => {
+                        let output = registry.bind(name, version.min(4), qh, ());
+                        state.add_output(name, output);
+                    }
+                    "wp_color_manager_v1" => {
+                        state.color_manager = Some(registry.bind(name, 1, qh, ()));
+                    }
+                    _ => return,
+                }
+                state.watch_image_descriptions(qh);
+            }
+            RegistryEvent::GlobalRemove { name } => state.remove_output(name),
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<WlOutput, ()> for HotplugWatcherState {
+    fn event(
+        _: &mut Self,
+        _: &WlOutput,
+        _: WlOutputEvent,
         _: &(),
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        match event {
-            RegistryEvent::Global {
-                name, interface, ..
-            } => state.on_global(name, &interface),
-            RegistryEvent::GlobalRemove { name } => state.on_global_remove(name),
-            _ => {}
+    }
+}
+
+impl Dispatch<WpColorManagerV1, ()> for HotplugWatcherState {
+    fn event(
+        _: &mut Self,
+        _: &WpColorManagerV1,
+        _: ColorManagerEvent,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<WpColorManagementOutputV1, ()> for HotplugWatcherState {
+    fn event(
+        state: &mut Self,
+        _: &WpColorManagementOutputV1,
+        event: ColorManagementOutputEvent,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let ColorManagementOutputEvent::ImageDescriptionChanged = event {
+            state.changed = true;
         }
     }
 }

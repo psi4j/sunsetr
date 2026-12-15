@@ -47,7 +47,7 @@ struct OutputInfo {
     gamma_control: Option<ZwlrGammaControlV1>,
     gamma_size: Option<usize>,
     name: String,
-    // Set when an output is new or newly ready (gamma_size known). Cleared after a successful apply.
+    // Whether the output needs a new gamma table. Cleared after a successful apply.
     needs_apply: bool,
     registry_name: u32,
 }
@@ -185,9 +185,9 @@ impl WaylandBackend {
         Ok(())
     }
 
-    /// Apply gamma tables to outputs that have needs_apply flag set
-    /// For scheduled transitions: Set all outputs' needs_apply=true before calling
-    /// For hotplug events: Only new outputs have needs_apply=true
+    /// Apply gamma tables to the outputs that have `needs_apply` set. Scheduled updates set
+    /// it for every output. `poll_hotplug` sets it only for new outputs and for outputs whose
+    /// color encoding changed.
     fn apply_gamma_to_outputs(&mut self, temperature: u32, gamma: f64, tint: f64) -> Result<()> {
         if self.debug_enabled {
             log_pipe!();
@@ -388,7 +388,7 @@ impl ColorTemperatureBackend for WaylandBackend {
 
         if needs_any_apply {
             if self.debug_enabled {
-                log_indented!("Applying gamma to newly connected output(s)");
+                log_indented!("Applying gamma to new or changed output(s)");
             }
 
             let temp = self.current_temperature;
