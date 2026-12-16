@@ -505,6 +505,9 @@ impl Dispatch<WlRegistry, ()> for State {
                         if state.debug_enabled {
                             log_debug!("Output removed: {}", output_info.name);
                         }
+                        if let Some(gamma_control) = &output_info.gamma_control {
+                            gamma_control.destroy();
+                        }
                         false
                     } else {
                         true
@@ -572,7 +575,8 @@ impl Dispatch<ZwlrGammaControlV1, ()> for State {
                                 output_info.name
                             );
                         }
-                        // Drop it so setup_gamma_controls can recreate it
+                        // Destroy it so setup_gamma_controls can request a new one
+                        gamma_control.destroy();
                         output_info.gamma_control = None;
                         output_info.gamma_size = None;
                         output_info.needs_apply = true;
