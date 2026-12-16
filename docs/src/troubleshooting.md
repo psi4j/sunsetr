@@ -23,6 +23,11 @@ This guide covers common issues and their solutions. If you encounter a problem 
 - Look for error messages in terminal output and follow their recommendations
 - Use `"wayland"` as your backend (even on Hyprland)
 
+## Colors are too red in HDR
+
+- On Hyprland, set `backend = "wayland"`. The `hyprland` and `hyprsunset` backends produce incorrect colors on an output in HDR mode, see [HDR](configuration/backends.md#hdr)
+- Run `sunsetr --debug` and check that the output's `color encoding` line reports PQ while the monitor is in HDR mode
+
 ## GeoClue never reports a location
 
 - `GeoClue has no authorization agent for this session` means no agent is running. Start GeoClue's demo agent with your session, see [Geographic Setup](configuration/geographic.md#geoclue-needs-an-agent)

@@ -39,6 +39,7 @@ Uses Hyprland's native Color Transformation Matrix protocol (`hyprland-ctm-contr
 
 - Only works on Hyprland
 - Hyprland's built-in CTM animations are not adjustable like sunsetr's [smoothing](smoothing.md) using the `wayland` backend
+- Colors are incorrect on an output in HDR mode, see [HDR](#hdr)
 
 **Notes**:
 
@@ -77,6 +78,7 @@ Controls color temperature through Hyprland's `hyprsunset` CTM manager.
 - Less efficient than using the native CTM backend
 - Process management overhead
 - Renders its own colors, so `tint` has no effect
+- Colors are incorrect on an output in HDR mode, see [HDR](#hdr)
 
 ### **`wayland` (WLR Gamma Control)**
 
@@ -90,6 +92,7 @@ Uses the standard Wayland `wlr-gamma-control-unstable-v1` protocol.
 
 - Works on any Wayland compositor supporting the protocol
 - Smooth transitions fully supported
+- Supports outputs in [HDR](#hdr) mode
 - No external dependencies
 
 **Cons:**
@@ -98,12 +101,49 @@ Uses the standard Wayland `wlr-gamma-control-unstable-v1` protocol.
 
 **Supported compositors**: Hyprland, Niri, Sway, River, Wayfire, and most Wayland compositors.
 
+## HDR
+
+Use the `wayland` backend on Hyprland if any of your monitors run in HDR mode:
+
+```toml
+backend = "wayland"
+```
+
+`backend = "auto"` selects the native CTM backend on Hyprland. Hyprland applies the CTM to values already encoded for HDR (PQ). This makes the colors too red. The `hyprsunset` backend uses the same protocol and has the same limitation. Outputs in SDR mode are not affected.
+
+Hyprland also switches a monitor to HDR by default while a fullscreen window shows HDR content. This happens even if HDR is not enabled in the monitor's configuration. Set the following in `hyprland.lua` to disable it:
+
+```lua
+hl.config({
+    render = {
+        cm_auto_hdr = 0,
+    },
+})
+```
+
+Or in `hyprland.conf`:
+
+```bash
+render {
+    cm_auto_hdr = 0
+}
+```
+
+The `wayland` backend reads the transfer function, primaries, and peak luminance of each output through the `wp-color-management-v1` protocol. It updates the colors when an output switches between SDR and HDR. Every output is treated as sRGB if the compositor does not support this protocol.
+
+Run `sunsetr --debug` and look for the `color encoding` lines to see what the compositor reports for each output:
+
+```
+Output 'HDMI-A-1' color encoding: PQ, BT.2020 primaries, peak 400 cd/m^2
+```
+
 ## Backend Selection Guide
 
 | Use Case                           | Recommended Backend      |
 | ---------------------------------- | ------------------------ |
 | Hyprland with smooth transitions   | `wayland`                |
 | Hyprland with CTM animations       | `auto` (uses native CTM) |
+| Hyprland with HDR                  | `wayland`                |
 | Niri, Sway, River, other Wayland   | `auto` (uses wayland)    |
 | Force Hyprland CTM for preset      | `hyprland`               |
 | Force WLR gamma control for preset | `wayland`                |
