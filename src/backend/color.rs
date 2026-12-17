@@ -13,16 +13,16 @@ type Mat3x3 = [f64; 9];
 const TEMPERATURE_D65: u32 = 6500;
 const CHROMATICITY_D65: Xy = [0.31271, 0.32902];
 
-/// For converting brightness to luminance. Typically this would be 3.0,
-/// but 2.2 works well and matches the old behavior.
+/// Exponent that converts brightness to a linear luminance factor. A value of 2.2 makes
+/// the sRGB-encoded factor approximately equal to the brightness.
 const BRIGHTNESS_POWER: f64 = 2.2;
 
 /// Reference: <http://www.brucelindbloom.com/index.html?Eqn_RGB_XYZ_Matrix.html>
 #[rustfmt::skip]
 const MATRIX_XYZ_TO_REC709: Mat3x3 = [
-    3.2404542, -1.5371385, -0.4985314,
-    -0.9692660, 1.8760108, 0.0415560,
-    0.0556434, -0.2040259, 1.0572252,
+    3.2404542,-1.5371385,-0.4985314,
+   -0.9692660, 1.8760108, 0.0415560,
+    0.0556434,-0.2040259, 1.0572252,
 ];
 #[rustfmt::skip]
 const MATRIX_REC709_TO_XYZ: Mat3x3 = [
@@ -34,12 +34,12 @@ const MATRIX_REC709_TO_XYZ: Mat3x3 = [
 /// Reference: <http://www.brucelindbloom.com/index.html?Eqn_ChromAdapt.html>
 #[rustfmt::skip]
 const MATRIX_BRADFORD: Mat3x3 = [
-    0.8951000, 0.2664000, -0.1614000,
-    -0.7502000, 1.7135000, 0.0367000,
-    0.0389000, -0.0685000, 1.0296000,
+    0.8951000, 0.2664000,-0.1614000,
+   -0.7502000, 1.7135000, 0.0367000,
+    0.0389000,-0.0685000, 1.0296000,
 ];
 
-/// Rec709 to Bradford cone response and back, so the adaptation between them is diagonal.
+/// Rec.709 to Bradford cone response and back, so the adaptation between them is diagonal.
 const MATRIX_REC709_TO_BRADFORD: Mat3x3 = matrix_multiply(MATRIX_BRADFORD, MATRIX_REC709_TO_XYZ);
 const MATRIX_BRADFORD_TO_REC709: Mat3x3 = matrix_inverse(MATRIX_REC709_TO_BRADFORD);
 
@@ -104,10 +104,11 @@ const fn matrix_multiply(a: Mat3x3, b: Mat3x3) -> Mat3x3 {
     ]
 }
 
+#[rustfmt::skip]
 const fn matrix_inverse(mat: Mat3x3) -> Mat3x3 {
     let det = mat[0] * (mat[4] * mat[8] - mat[7] * mat[5])
-        - mat[1] * (mat[3] * mat[8] - mat[5] * mat[6])
-        + mat[2] * (mat[3] * mat[7] - mat[4] * mat[6]);
+            - mat[1] * (mat[3] * mat[8] - mat[5] * mat[6])
+            + mat[2] * (mat[3] * mat[7] - mat[4] * mat[6]);
 
     let det_inv = 1.0 / det;
 
@@ -148,6 +149,7 @@ fn matrix_clamp(mat: Mat3x3) -> Mat3x3 {
     mat_out
 }
 
+/// Scale the matrix so its largest row sum is 1.0.
 fn matrix_normalize(mat: Mat3x3) -> Mat3x3 {
     let sum_r = mat[0] + mat[1] + mat[2];
     let sum_g = mat[3] + mat[4] + mat[5];
@@ -174,7 +176,7 @@ fn matrix_apply_oetf(mat: Mat3x3, oetf: fn(f64) -> f64) -> Mat3x3 {
     mat_out
 }
 
-/// Normalize RGB so the maximum component is 1.0
+/// Scale RGB so the maximum component is 1.0
 fn rgb_normalize(rgb: Rgb) -> Rgb {
     let max = rgb[0].max(rgb[1].max(rgb[2]));
     let max_inv = 1.0 / max;
@@ -236,17 +238,15 @@ fn locus_normal(temp: f64, [u0, v0]: Uv) -> Uv {
     [dv / len, -du / len]
 }
 
-/// Calculate corrected chromaticity from temperature.
+/// Calculate the chromaticity for a color temperature.
 ///
-/// Offset the locus in uv so it passes through the monitor's whitepoint
-/// exactly. That way, when a user sets 6500K on a D65 monitor, they'll get
-/// "true white" but more extreme temperatures will blend into the Planckian
-/// locus.
+/// The Planckian locus does not pass exactly through `chroma_at_wp`. An offset in uv
+/// is added so that `temp_at_wp` gives `chroma_at_wp`. The offset decreases with the
+/// distance from `temp_at_wp` in mired and is zero from 150 mired.
 ///
-/// `tint` is in thousandths of Duv, so positive moves the whitepoint toward
-/// green and negative toward magenta. It is weighted by the complement of
-/// the whitepoint pull, so it is at full strength where the pull is gone and
-/// vanishes at the whitepoint.
+/// `tint` is in thousandths of Duv. Positive values move the chromaticity toward green
+/// and negative values toward magenta. Its weight is one minus the weight of the offset,
+/// so it has no effect at `temp_at_wp` and full effect where the offset is zero.
 fn get_chroma_corrected(temp: u32, temp_at_wp: u32, chroma_at_wp: Xy, tint: f64) -> Xy {
     let temp = temp as f64;
     let temp_at_wp = temp_at_wp as f64;
@@ -269,7 +269,6 @@ fn get_chroma_corrected(temp: u32, temp_at_wp: u32, chroma_at_wp: Xy, tint: f64)
 }
 
 /// Convert chromaticity coordinates to XYZ.
-/// Ignoring overall luminance for performance.
 fn chroma_to_xyz(chroma: Xy) -> Xyz {
     let chroma_z = 1.0 - chroma[0] - chroma[1];
     [chroma[0], chroma[1], chroma_z]
@@ -304,7 +303,7 @@ fn matrix_xyz_to_rgb(primaries: Option<&Primaries>) -> Mat3x3 {
 }
 
 /// Calculate a matrix that transforms source whitepoint to destination whitepoint
-/// in Rec709 gamut using Bradford chromatic adaptation transform.
+/// in linear Rec.709 RGB using Bradford chromatic adaptation transform.
 fn get_adaptation_matrix(src: Xyz, dst: Xyz) -> Mat3x3 {
     let rgb_src = xyz_to_rgb(src, MATRIX_BRADFORD);
     let rgb_dst = xyz_to_rgb(dst, MATRIX_BRADFORD);
