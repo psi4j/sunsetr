@@ -90,10 +90,10 @@ mod solar_tests {
         let test_date = NaiveDate::from_ymd_opt(2024, 6, 21).unwrap();
         let result = calculate_solar_times(40.7128, -74.0060, test_date).unwrap();
 
-        assert!(result.sunset_plus_10_start < result.sunset_time);
-        assert!(result.sunset_minus_2_end > result.sunset_time);
-        assert!(result.sunrise_minus_2_start < result.sunrise_time);
-        assert!(result.sunrise_plus_10_end > result.sunrise_time);
+        assert!(result.sunset_start < result.sunset_time);
+        assert!(result.sunset_end > result.sunset_time);
+        assert!(result.sunrise_start < result.sunrise_time);
+        assert!(result.sunrise_end > result.sunrise_time);
 
         assert!(result.sunset_duration.as_secs() > 60 * 20);
         assert!(result.sunset_duration.as_secs() < 60 * 120);
@@ -137,10 +137,10 @@ mod solar_tests {
         let today = NaiveDate::from_ymd_opt(2024, 6, 21).unwrap();
         let solar = calculate_solar_times(40.7128, -74.0060, today).unwrap();
 
-        assert!(solar.sunset_plus_10_start < solar.sunset_time);
-        assert!(solar.sunset_time < solar.sunset_minus_2_end);
-        assert!(solar.sunrise_minus_2_start < solar.sunrise_time);
-        assert!(solar.sunrise_time < solar.sunrise_plus_10_end);
+        assert!(solar.sunset_start < solar.sunset_time);
+        assert!(solar.sunset_time < solar.sunset_end);
+        assert!(solar.sunrise_start < solar.sunrise_time);
+        assert!(solar.sunrise_time < solar.sunrise_end);
 
         assert!(solar.sunset_duration.as_secs() > 0);
         assert!(solar.sunrise_duration.as_secs() > 0);
@@ -246,43 +246,43 @@ mod solar_tests {
                     };
 
                     let sunset_start_valid = validate_transition_order(
-                        result.sunset_plus_10_start,
+                        result.sunset_start,
                         result.sunset_time
                     );
                     prop_assert!(
                         sunset_start_valid,
                         "Sunset transition start should be valid (start: {:?}, sunset: {:?}, lat: {}, lon: {})",
-                        result.sunset_plus_10_start, result.sunset_time, lat, lon
+                        result.sunset_start, result.sunset_time, lat, lon
                     );
 
                     let sunset_end_valid = validate_transition_order(
                         result.sunset_time,
-                        result.sunset_minus_2_end
+                        result.sunset_end
                     );
                     prop_assert!(
                         sunset_end_valid,
                         "Sunset transition end should be valid (sunset: {:?}, end: {:?}, lat: {}, lon: {})",
-                        result.sunset_time, result.sunset_minus_2_end, lat, lon
+                        result.sunset_time, result.sunset_end, lat, lon
                     );
 
                     let sunrise_start_valid = validate_transition_order(
-                        result.sunrise_minus_2_start,
+                        result.sunrise_start,
                         result.sunrise_time
                     );
                     prop_assert!(
                         sunrise_start_valid,
                         "Sunrise transition start should be valid (start: {:?}, sunrise: {:?}, lat: {}, lon: {})",
-                        result.sunrise_minus_2_start, result.sunrise_time, lat, lon
+                        result.sunrise_start, result.sunrise_time, lat, lon
                     );
 
                     let sunrise_end_valid = validate_transition_order(
                         result.sunrise_time,
-                        result.sunrise_plus_10_end
+                        result.sunrise_end
                     );
                     prop_assert!(
                         sunrise_end_valid,
                         "Sunrise transition end should be valid (sunrise: {:?}, end: {:?}, lat: {}, lon: {})",
-                        result.sunrise_time, result.sunrise_plus_10_end, lat, lon
+                        result.sunrise_time, result.sunrise_end, lat, lon
                     );
                 }
             }
@@ -569,10 +569,10 @@ mod transition_times_tests {
             sunrise_time: NaiveTime::from_hms_opt(5, 30, 0).unwrap(),
             sunset_duration: StdDuration::from_secs(3600),
             sunrise_duration: StdDuration::from_secs(3600),
-            sunset_plus_10_start: NaiveTime::from_hms_opt(19, 0, 0).unwrap(),
-            sunset_minus_2_end: NaiveTime::from_hms_opt(20, 0, 0).unwrap(),
-            sunrise_minus_2_start: NaiveTime::from_hms_opt(5, 0, 0).unwrap(),
-            sunrise_plus_10_end: NaiveTime::from_hms_opt(6, 0, 0).unwrap(),
+            sunset_start: NaiveTime::from_hms_opt(19, 0, 0).unwrap(),
+            sunset_end: NaiveTime::from_hms_opt(20, 0, 0).unwrap(),
+            sunrise_start: NaiveTime::from_hms_opt(5, 0, 0).unwrap(),
+            sunrise_end: NaiveTime::from_hms_opt(6, 0, 0).unwrap(),
             civil_dawn: NaiveTime::from_hms_opt(4, 45, 0).unwrap(),
             civil_dusk: NaiveTime::from_hms_opt(20, 15, 0).unwrap(),
             golden_hour_start: NaiveTime::from_hms_opt(18, 30, 0).unwrap(),
@@ -722,7 +722,7 @@ mod transition_times_tests {
     #[test]
     fn high_latitude_sunset_is_not_skipped() {
         assert_cycle_order_on_crossing(HIGH_LAT, SUNSET_WRAP_LON, |s| {
-            s.sunset_minus_2_end < s.sunset_plus_10_start
+            s.sunset_end < s.sunset_start
         });
     }
 
@@ -730,7 +730,7 @@ mod transition_times_tests {
     #[test]
     fn high_latitude_sunrise_is_not_skipped() {
         assert_cycle_order_on_crossing(HIGH_LAT, SUNRISE_WRAP_LON, |s| {
-            s.sunrise_minus_2_start > s.sunrise_plus_10_end
+            s.sunrise_start > s.sunrise_end
         });
     }
 }

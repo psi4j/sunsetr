@@ -32,10 +32,10 @@ pub struct SolarTimes {
     pub sunrise_time: NaiveTime,
     pub sunset_duration: Duration,
     pub sunrise_duration: Duration,
-    pub sunset_plus_10_start: NaiveTime,
-    pub sunset_minus_2_end: NaiveTime,
-    pub sunrise_minus_2_start: NaiveTime,
-    pub sunrise_plus_10_end: NaiveTime,
+    pub sunset_start: NaiveTime,
+    pub sunset_end: NaiveTime,
+    pub sunrise_start: NaiveTime,
+    pub sunrise_end: NaiveTime,
     pub civil_dawn: NaiveTime,
     pub civil_dusk: NaiveTime,
     pub golden_hour_start: NaiveTime,
@@ -189,7 +189,7 @@ pub fn calculate_solar_times(
         (false, 30)
     };
 
-    let (sunset_plus_10_start, sunset_minus_2_end, sunset_duration) = if used_fallback {
+    let (sunset_start, sunset_end, sunset_duration) = if used_fallback {
         let fallback_duration = chrono::Duration::minutes(fallback_minutes as i64);
         let plus_10_duration = fallback_duration * 10 / 12;
         let minus_2_duration = fallback_duration * 2 / 12;
@@ -217,7 +217,7 @@ pub fn calculate_solar_times(
         (start, end, total_duration)
     };
 
-    let (sunrise_minus_2_start, sunrise_plus_10_end, sunrise_duration) = if used_fallback {
+    let (sunrise_start, sunrise_end, sunrise_duration) = if used_fallback {
         let fallback_duration = chrono::Duration::minutes(fallback_minutes as i64);
         let minus_2_duration = fallback_duration * 2 / 12;
         let plus_10_duration = fallback_duration * 10 / 12;
@@ -275,10 +275,10 @@ pub fn calculate_solar_times(
         sunrise_time,
         sunset_duration,
         sunrise_duration,
-        sunset_plus_10_start,
-        sunset_minus_2_end,
-        sunrise_minus_2_start,
-        sunrise_plus_10_end,
+        sunset_start,
+        sunset_end,
+        sunrise_start,
+        sunrise_end,
         civil_dawn: civil_dawn_corrected,
         civil_dusk: civil_dusk_corrected,
         golden_hour_start,

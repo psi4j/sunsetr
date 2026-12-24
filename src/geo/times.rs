@@ -105,15 +105,11 @@ impl GeoTimes {
         let tz = result.city_timezone;
         let now_in_tz = current_time.with_timezone(&tz);
 
-        let (today_sunset_start, today_sunset_end) = anchor_window(
-            tz,
-            base_date,
-            result.sunset_plus_10_start,
-            result.sunset_minus_2_end,
-        )?;
+        let (today_sunset_start, today_sunset_end) =
+            anchor_window(tz, base_date, result.sunset_start, result.sunset_end)?;
 
         let today_sunrise_end = truncate_to_second(
-            tz.from_local_datetime(&base_date.and_time(result.sunrise_plus_10_end))
+            tz.from_local_datetime(&base_date.and_time(result.sunrise_end))
                 .single()
                 .ok_or_else(|| anyhow::anyhow!("Ambiguous sunrise end time"))?,
         );
@@ -124,27 +120,19 @@ impl GeoTimes {
 
             let start_date = sunrise_start_date(
                 tomorrow,
-                tomorrow_solar.sunrise_minus_2_start,
-                tomorrow_solar.sunrise_plus_10_end,
+                tomorrow_solar.sunrise_start,
+                tomorrow_solar.sunrise_end,
             );
             anchor_window(
                 tz,
                 start_date,
-                tomorrow_solar.sunrise_minus_2_start,
-                tomorrow_solar.sunrise_plus_10_end,
+                tomorrow_solar.sunrise_start,
+                tomorrow_solar.sunrise_end,
             )?
         } else {
-            let start_date = sunrise_start_date(
-                base_date,
-                result.sunrise_minus_2_start,
-                result.sunrise_plus_10_end,
-            );
-            anchor_window(
-                tz,
-                start_date,
-                result.sunrise_minus_2_start,
-                result.sunrise_plus_10_end,
-            )?
+            let start_date =
+                sunrise_start_date(base_date, result.sunrise_start, result.sunrise_end);
+            anchor_window(tz, start_date, result.sunrise_start, result.sunrise_end)?
         };
 
         Ok(Self {

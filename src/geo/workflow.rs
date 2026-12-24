@@ -156,15 +156,15 @@ impl GeoWorkflow {
                 log_indented!(
                     "Today's sunset: {} (transition from {} to {})",
                     solar.sunset_time.format("%H:%M"),
-                    solar.sunset_plus_10_start.format("%H:%M"),
-                    solar.sunset_minus_2_end.format("%H:%M")
+                    solar.sunset_start.format("%H:%M"),
+                    solar.sunset_end.format("%H:%M")
                 );
 
                 log_indented!(
                     "Tomorrow's sunrise: {} (transition from {} to {})",
                     solar.sunrise_time.format("%H:%M"),
-                    solar.sunrise_minus_2_start.format("%H:%M"),
-                    solar.sunrise_plus_10_end.format("%H:%M")
+                    solar.sunrise_start.format("%H:%M"),
+                    solar.sunrise_end.format("%H:%M")
                 );
 
                 log_indented!(
