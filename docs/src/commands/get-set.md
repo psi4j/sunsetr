@@ -81,6 +81,8 @@ All fields from `sunsetr.toml`:
 - `transition_duration`
 - `latitude`
 - `longitude`
+- `day_elevation`
+- `night_elevation`
 
 **Notes:**
 

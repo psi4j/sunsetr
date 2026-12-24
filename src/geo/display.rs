@@ -6,14 +6,16 @@ use anyhow::Result;
 use chrono::{Local, NaiveDate, NaiveTime, Offset, TimeZone};
 use chrono_tz::Tz;
 
+use crate::geo::solar::ElevationBand;
+
 /// Log a detailed solar calculation breakdown for the given coordinates.
-pub fn log_solar_debug_info(latitude: f64, longitude: f64) -> Result<()> {
+pub fn log_solar_debug_info(latitude: f64, longitude: f64, band: ElevationBand) -> Result<()> {
     let city_tz = crate::geo::solar::determine_timezone(latitude, longitude);
     let now = crate::time::source::now();
     let now_in_tz = now.with_timezone(&city_tz);
     let today = now_in_tz.date_naive();
 
-    let solar_result = crate::geo::solar::calculate_solar_times(latitude, longitude, today)?;
+    let solar_result = crate::geo::solar::calculate_solar_times(latitude, longitude, today, band)?;
 
     if solar_result.used_extreme_latitude_fallback {
         log_pipe!();
@@ -28,30 +30,30 @@ pub fn log_solar_debug_info(latitude: f64, longitude: f64) -> Result<()> {
         );
     }
 
-    let night_duration = if solar_result.sunrise_minus_2_start > solar_result.sunset_minus_2_end {
+    let night_duration = if solar_result.sunrise_start > solar_result.sunset_end {
         solar_result
-            .sunrise_minus_2_start
-            .signed_duration_since(solar_result.sunset_minus_2_end)
+            .sunrise_start
+            .signed_duration_since(solar_result.sunset_end)
     } else {
         let time_to_midnight = NaiveTime::from_hms_opt(23, 59, 59)
             .unwrap()
-            .signed_duration_since(solar_result.sunset_minus_2_end);
+            .signed_duration_since(solar_result.sunset_end);
         let time_from_midnight = solar_result
-            .sunrise_minus_2_start
+            .sunrise_start
             .signed_duration_since(NaiveTime::from_hms_opt(0, 0, 0).unwrap());
         time_to_midnight + time_from_midnight + chrono::Duration::seconds(1)
     };
 
-    let day_duration = if solar_result.sunset_plus_10_start > solar_result.sunrise_plus_10_end {
+    let day_duration = if solar_result.sunset_start > solar_result.sunrise_end {
         solar_result
-            .sunset_plus_10_start
-            .signed_duration_since(solar_result.sunrise_plus_10_end)
+            .sunset_start
+            .signed_duration_since(solar_result.sunrise_end)
     } else {
         let time_to_midnight = NaiveTime::from_hms_opt(23, 59, 59)
             .unwrap()
-            .signed_duration_since(solar_result.sunrise_plus_10_end);
+            .signed_duration_since(solar_result.sunrise_end);
         let time_from_midnight = solar_result
-            .sunset_plus_10_start
+            .sunset_start
             .signed_duration_since(NaiveTime::from_hms_opt(0, 0, 0).unwrap());
         time_to_midnight + time_from_midnight + chrono::Duration::seconds(1)
     };
@@ -149,13 +151,9 @@ pub fn log_solar_debug_info(latitude: f64, longitude: f64) -> Result<()> {
         format_time_with_optional_local(solar_result.civil_dawn, &city_tz, today, "%H:%M:%S")
     );
     log_indented!(
-        " Transition start (-2°): {}",
-        format_time_with_optional_local(
-            solar_result.sunrise_minus_2_start,
-            &city_tz,
-            today,
-            "%H:%M:%S"
-        )
+        "{:>23}: {}",
+        format!("Transition start ({:+}°)", band.night),
+        format_time_with_optional_local(solar_result.sunrise_start, &city_tz, today, "%H:%M:%S")
     );
     log_indented!(
         "           Sunrise (0°): {}",
@@ -166,13 +164,9 @@ pub fn log_solar_debug_info(latitude: f64, longitude: f64) -> Result<()> {
         format_time_with_optional_local(solar_result.golden_hour_end, &city_tz, today, "%H:%M:%S")
     );
     log_indented!(
-        "  Transition end (+10°): {}",
-        format_time_with_optional_local(
-            solar_result.sunrise_plus_10_end,
-            &city_tz,
-            today,
-            "%H:%M:%S"
-        )
+        "{:>23}: {}",
+        format!("Transition end ({:+}°)", band.day),
+        format_time_with_optional_local(solar_result.sunrise_end, &city_tz, today, "%H:%M:%S")
     );
     log_indented!(
         "       Sunrise duration: {} minutes",
@@ -188,13 +182,9 @@ pub fn log_solar_debug_info(latitude: f64, longitude: f64) -> Result<()> {
     log_indented!("--- Sunset (descending) ---");
 
     log_indented!(
-        "Transition start (+10°): {}",
-        format_time_with_optional_local(
-            solar_result.sunset_plus_10_start,
-            &city_tz,
-            today,
-            "%H:%M:%S"
-        )
+        "{:>23}: {}",
+        format!("Transition start ({:+}°)", band.day),
+        format_time_with_optional_local(solar_result.sunset_start, &city_tz, today, "%H:%M:%S")
     );
     log_indented!(
         "Golden hour start (+6°): {}",
@@ -210,13 +200,9 @@ pub fn log_solar_debug_info(latitude: f64, longitude: f64) -> Result<()> {
         format_time_with_optional_local(solar_result.sunset_time, &city_tz, today, "%H:%M:%S")
     );
     log_indented!(
-        "   Transition end (-2°): {}",
-        format_time_with_optional_local(
-            solar_result.sunset_minus_2_end,
-            &city_tz,
-            today,
-            "%H:%M:%S"
-        )
+        "{:>23}: {}",
+        format!("Transition end ({:+}°)", band.night),
+        format_time_with_optional_local(solar_result.sunset_end, &city_tz, today, "%H:%M:%S")
     );
     log_indented!(
         "       Civil dusk (-6°): {}",

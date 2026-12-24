@@ -517,7 +517,11 @@ impl Core {
                 self.runtime_state.config().longitude,
             )
         {
-            let _ = crate::geo::log_solar_debug_info(lat, lon);
+            let _ = crate::geo::log_solar_debug_info(
+                lat,
+                lon,
+                self.runtime_state.config().elevation_band(),
+            );
         }
 
         self.main_loop()?;

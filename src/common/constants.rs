@@ -18,6 +18,8 @@ pub const DEFAULT_NIGHT_GAMMA: f64 = 90.0;
 pub const DEFAULT_DAY_GAMMA: f64 = 100.0;
 pub const DEFAULT_TRANSITION_DURATION_MIN: u64 = 45;
 pub const DEFAULT_UPDATE_INTERVAL_SEC: u64 = 60;
+pub const DEFAULT_DAY_ELEVATION: f64 = 10.0;
+pub const DEFAULT_NIGHT_ELEVATION: f64 = -2.0;
 pub const DEFAULT_TRANSITION_MODE: TransitionMode = TransitionMode::Geo;
 pub const FALLBACK_DEFAULT_TRANSITION_MODE: TransitionMode = TransitionMode::FinishBy;
 
@@ -42,6 +44,13 @@ pub const MAXIMUM_TRANSITION_DURATION_MIN: u64 = 120;
 
 pub const MINIMUM_UPDATE_INTERVAL_SEC: u64 = 10;
 pub const MAXIMUM_UPDATE_INTERVAL_SEC: u64 = 300;
+
+// Degrees above the horizon
+pub const MINIMUM_DAY_ELEVATION: f64 = 0.0;
+pub const MAXIMUM_DAY_ELEVATION: f64 = 10.0;
+pub const MINIMUM_NIGHT_ELEVATION: f64 = -6.0;
+pub const MAXIMUM_NIGHT_ELEVATION: f64 = 0.0;
+pub const MINIMUM_ELEVATION_SPAN: f64 = 1.0;
 
 // Test Constants
 #[cfg(test)]

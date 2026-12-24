@@ -155,7 +155,10 @@ impl RuntimeState {
             if let (Some(lat), Some(lon)) = (new_config.latitude, new_config.longitude) {
                 if let Some(current_times) = self.geo_times() {
                     let mut new_times = current_times.clone();
-                    if new_times.handle_location_change(lat, lon).is_ok() {
+                    if new_times
+                        .handle_location_change(lat, lon, new_config.elevation_band())
+                        .is_ok()
+                    {
                         Some(new_times)
                     } else {
                         Some(

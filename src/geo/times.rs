@@ -9,12 +9,13 @@ use chrono_tz::Tz;
 use std::time::Duration as StdDuration;
 
 use crate::core::period::Period;
-use crate::geo::solar::{SolarTimes, calculate_solar_times};
+use crate::geo::solar::{ElevationBand, SolarTimes, calculate_solar_times};
 
 #[derive(Debug, Clone)]
 pub struct GeoTimes {
     pub coordinate_tz: Tz,
     calculated_date: NaiveDate,
+    band: ElevationBand,
     pub sunset_start: DateTime<Tz>,
     pub sunset_end: DateTime<Tz>,
     pub sunrise_start: DateTime<Tz>,
@@ -62,13 +63,13 @@ fn sunrise_start_date(end_date: NaiveDate, start: NaiveTime, end: NaiveTime) -> 
 }
 
 impl GeoTimes {
-    pub fn new(latitude: f64, longitude: f64) -> Result<Self> {
+    pub fn new(latitude: f64, longitude: f64, band: ElevationBand) -> Result<Self> {
         let now = crate::time::source::now();
         let coordinate_tz = crate::geo::solar::determine_timezone(latitude, longitude);
         let now_in_tz = now.with_timezone(&coordinate_tz);
         let today = now_in_tz.date_naive();
 
-        let solar_result = calculate_solar_times(latitude, longitude, today)?;
+        let solar_result = calculate_solar_times(latitude, longitude, today, band)?;
         Self::from_solar_result(&solar_result, today, now, latitude, longitude)
     }
 
@@ -82,12 +83,14 @@ impl GeoTimes {
         }
 
         match (config.latitude, config.longitude) {
-            (Some(lat), Some(lon)) => Self::new(lat, lon).map(Some).with_context(|| {
-                format!(
-                    "Failed to calculate solar times for coordinates: lat={:.4}, lon={:.4}",
-                    lat, lon
-                )
-            }),
+            (Some(lat), Some(lon)) => Self::new(lat, lon, config.elevation_band())
+                .map(Some)
+                .with_context(|| {
+                    format!(
+                        "Failed to calculate solar times for coordinates: lat={:.4}, lon={:.4}",
+                        lat, lon
+                    )
+                }),
             _ => Ok(None),
         }
     }
@@ -105,51 +108,40 @@ impl GeoTimes {
         let tz = result.city_timezone;
         let now_in_tz = current_time.with_timezone(&tz);
 
-        let (today_sunset_start, today_sunset_end) = anchor_window(
-            tz,
-            base_date,
-            result.sunset_plus_10_start,
-            result.sunset_minus_2_end,
-        )?;
+        let (today_sunset_start, today_sunset_end) =
+            anchor_window(tz, base_date, result.sunset_start, result.sunset_end)?;
 
         let today_sunrise_end = truncate_to_second(
-            tz.from_local_datetime(&base_date.and_time(result.sunrise_plus_10_end))
+            tz.from_local_datetime(&base_date.and_time(result.sunrise_end))
                 .single()
                 .ok_or_else(|| anyhow::anyhow!("Ambiguous sunrise end time"))?,
         );
 
         let (sunrise_start, sunrise_end) = if now_in_tz >= today_sunrise_end {
             let tomorrow = base_date + Duration::days(1);
-            let tomorrow_solar = calculate_solar_times(latitude, longitude, tomorrow)?;
+            let tomorrow_solar = calculate_solar_times(latitude, longitude, tomorrow, result.band)?;
 
             let start_date = sunrise_start_date(
                 tomorrow,
-                tomorrow_solar.sunrise_minus_2_start,
-                tomorrow_solar.sunrise_plus_10_end,
+                tomorrow_solar.sunrise_start,
+                tomorrow_solar.sunrise_end,
             );
             anchor_window(
                 tz,
                 start_date,
-                tomorrow_solar.sunrise_minus_2_start,
-                tomorrow_solar.sunrise_plus_10_end,
+                tomorrow_solar.sunrise_start,
+                tomorrow_solar.sunrise_end,
             )?
         } else {
-            let start_date = sunrise_start_date(
-                base_date,
-                result.sunrise_minus_2_start,
-                result.sunrise_plus_10_end,
-            );
-            anchor_window(
-                tz,
-                start_date,
-                result.sunrise_minus_2_start,
-                result.sunrise_plus_10_end,
-            )?
+            let start_date =
+                sunrise_start_date(base_date, result.sunrise_start, result.sunrise_end);
+            anchor_window(tz, start_date, result.sunrise_start, result.sunrise_end)?
         };
 
         Ok(Self {
             coordinate_tz: tz,
             calculated_date: base_date,
+            band: result.band,
             sunset_start: today_sunset_start,
             sunset_end: today_sunset_end,
             sunrise_start,
@@ -183,7 +175,7 @@ impl GeoTimes {
         let now_in_tz = now.with_timezone(&self.coordinate_tz);
         let current_date = now_in_tz.date_naive();
 
-        let solar_result = calculate_solar_times(latitude, longitude, current_date)?;
+        let solar_result = calculate_solar_times(latitude, longitude, current_date, self.band)?;
 
         *self = Self::from_solar_result(&solar_result, current_date, now, latitude, longitude)?;
         Ok(())
@@ -282,8 +274,13 @@ impl GeoTimes {
         None
     }
 
-    pub fn handle_location_change(&mut self, latitude: f64, longitude: f64) -> Result<()> {
-        *self = Self::new(latitude, longitude)?;
+    pub fn handle_location_change(
+        &mut self,
+        latitude: f64,
+        longitude: f64,
+        band: ElevationBand,
+    ) -> Result<()> {
+        *self = Self::new(latitude, longitude, band)?;
         Ok(())
     }
 }

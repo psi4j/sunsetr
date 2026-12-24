@@ -134,6 +134,36 @@ fn validate_basic_ranges(config: &RawConfig) -> Result<()> {
         );
     }
 
+    let day_elevation = config.day_elevation.unwrap_or(DEFAULT_DAY_ELEVATION);
+    let night_elevation = config.night_elevation.unwrap_or(DEFAULT_NIGHT_ELEVATION);
+
+    if !(MINIMUM_DAY_ELEVATION..=MAXIMUM_DAY_ELEVATION).contains(&day_elevation) {
+        anyhow::bail!(
+            "day_elevation ({}) must be between {} and {} degrees",
+            day_elevation,
+            MINIMUM_DAY_ELEVATION,
+            MAXIMUM_DAY_ELEVATION
+        );
+    }
+
+    if !(MINIMUM_NIGHT_ELEVATION..=MAXIMUM_NIGHT_ELEVATION).contains(&night_elevation) {
+        anyhow::bail!(
+            "night_elevation ({}) must be between {} and {} degrees",
+            night_elevation,
+            MINIMUM_NIGHT_ELEVATION,
+            MAXIMUM_NIGHT_ELEVATION
+        );
+    }
+
+    if day_elevation - night_elevation < MINIMUM_ELEVATION_SPAN {
+        anyhow::bail!(
+            "day_elevation ({}) must be at least {} degree above night_elevation ({})",
+            day_elevation,
+            MINIMUM_ELEVATION_SPAN,
+            night_elevation
+        );
+    }
+
     Ok(())
 }
 

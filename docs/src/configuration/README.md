@@ -42,6 +42,8 @@ transition_duration = 45 # Transition duration in minutes (5-120)
 #[Geolocation]
 latitude = 30.267153     # Geographic latitude (auto-detected on first run)
 longitude = -97.743057   # Geographic longitude (use 'sunsetr geo' to change)
+day_elevation = 10       # Sun elevation where day values begin (0 to 10) degrees
+night_elevation = -2     # Sun elevation where night values begin (-6 to 0) degrees
 ```
 
 ### Configuration Location

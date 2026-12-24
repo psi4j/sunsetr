@@ -7,17 +7,17 @@ mod solar_tests {
     fn test_coordinate_validation() {
         let test_date = NaiveDate::from_ymd_opt(2024, 6, 21).unwrap();
 
-        assert!(calculate_solar_times(40.7128, -74.0060, test_date).is_ok());
-        assert!(calculate_solar_times(90.0, 180.0, test_date).is_ok());
-        assert!(calculate_solar_times(-90.0, -180.0, test_date).is_ok());
+        assert!(calculate_solar_times(40.7128, -74.0060, test_date, Default::default()).is_ok());
+        assert!(calculate_solar_times(90.0, 180.0, test_date, Default::default()).is_ok());
+        assert!(calculate_solar_times(-90.0, -180.0, test_date, Default::default()).is_ok());
 
-        assert!(calculate_solar_times(91.0, 0.0, test_date).is_err());
-        assert!(calculate_solar_times(-91.0, 0.0, test_date).is_err());
-        assert!(calculate_solar_times(150.0, 0.0, test_date).is_err());
+        assert!(calculate_solar_times(91.0, 0.0, test_date, Default::default()).is_err());
+        assert!(calculate_solar_times(-91.0, 0.0, test_date, Default::default()).is_err());
+        assert!(calculate_solar_times(150.0, 0.0, test_date, Default::default()).is_err());
 
-        assert!(calculate_solar_times(0.0, 181.0, test_date).is_err());
-        assert!(calculate_solar_times(0.0, -181.0, test_date).is_err());
-        assert!(calculate_solar_times(0.0, 360.0, test_date).is_err());
+        assert!(calculate_solar_times(0.0, 181.0, test_date, Default::default()).is_err());
+        assert!(calculate_solar_times(0.0, -181.0, test_date, Default::default()).is_err());
+        assert!(calculate_solar_times(0.0, 360.0, test_date, Default::default()).is_err());
     }
 
     #[test]
@@ -49,17 +49,19 @@ mod solar_tests {
         let test_date = NaiveDate::from_ymd_opt(2024, 6, 21).unwrap();
 
         // Equatorial location (Singapore), roughly 12-hour days
-        let result = calculate_solar_times(1.3521, 103.8198, test_date).unwrap();
+        let result =
+            calculate_solar_times(1.3521, 103.8198, test_date, Default::default()).unwrap();
         assert!(result.sunrise_time.hour() >= 5 && result.sunrise_time.hour() <= 8);
         assert!(result.sunset_time.hour() >= 17 && result.sunset_time.hour() <= 20);
 
         // Mid-latitude location (Paris)
-        let result = calculate_solar_times(48.8566, 2.3522, test_date).unwrap();
+        let result = calculate_solar_times(48.8566, 2.3522, test_date, Default::default()).unwrap();
         assert!(result.sunrise_time.hour() < 12);
         assert!(result.sunset_time.hour() > 12);
 
         // Southern hemisphere (Cape Town)
-        let result = calculate_solar_times(-33.9249, 18.4241, test_date).unwrap();
+        let result =
+            calculate_solar_times(-33.9249, 18.4241, test_date, Default::default()).unwrap();
         assert!(result.sunrise_time.hour() <= 12);
         assert!(result.sunset_time.hour() >= 12);
     }
@@ -68,7 +70,8 @@ mod solar_tests {
     fn test_civil_twilight_included() {
         let test_date = NaiveDate::from_ymd_opt(2024, 6, 21).unwrap();
 
-        let result = calculate_solar_times(40.7128, -74.0060, test_date).unwrap();
+        let result =
+            calculate_solar_times(40.7128, -74.0060, test_date, Default::default()).unwrap();
 
         assert!(result.civil_dawn < result.sunrise_time);
 
@@ -88,12 +91,13 @@ mod solar_tests {
     #[test]
     fn test_enhanced_transition_boundaries() {
         let test_date = NaiveDate::from_ymd_opt(2024, 6, 21).unwrap();
-        let result = calculate_solar_times(40.7128, -74.0060, test_date).unwrap();
+        let result =
+            calculate_solar_times(40.7128, -74.0060, test_date, Default::default()).unwrap();
 
-        assert!(result.sunset_plus_10_start < result.sunset_time);
-        assert!(result.sunset_minus_2_end > result.sunset_time);
-        assert!(result.sunrise_minus_2_start < result.sunrise_time);
-        assert!(result.sunrise_plus_10_end > result.sunrise_time);
+        assert!(result.sunset_start < result.sunset_time);
+        assert!(result.sunset_end > result.sunset_time);
+        assert!(result.sunrise_start < result.sunrise_time);
+        assert!(result.sunrise_end > result.sunrise_time);
 
         assert!(result.sunset_duration.as_secs() > 60 * 20);
         assert!(result.sunset_duration.as_secs() < 60 * 120);
@@ -108,16 +112,16 @@ mod solar_tests {
     fn test_extreme_latitude_handling() {
         let test_date = NaiveDate::from_ymd_opt(2024, 6, 21).unwrap();
 
-        let result = calculate_solar_times(71.0, 25.0, test_date);
+        let result = calculate_solar_times(71.0, 25.0, test_date, Default::default());
         assert!(result.is_ok(), "Should handle Arctic coordinates");
 
-        let result = calculate_solar_times(-71.0, 0.0, test_date);
+        let result = calculate_solar_times(-71.0, 0.0, test_date, Default::default());
         assert!(result.is_ok(), "Should handle Antarctic coordinates");
 
-        let result = calculate_solar_times(90.0, 0.0, test_date);
+        let result = calculate_solar_times(90.0, 0.0, test_date, Default::default());
         assert!(result.is_ok(), "Should handle North Pole");
 
-        let result = calculate_solar_times(-90.0, 0.0, test_date);
+        let result = calculate_solar_times(-90.0, 0.0, test_date, Default::default());
         assert!(result.is_ok(), "Should handle South Pole");
     }
 
@@ -125,22 +129,24 @@ mod solar_tests {
     fn test_normal_latitude_no_fallback() {
         let test_date = NaiveDate::from_ymd_opt(2024, 6, 21).unwrap();
 
-        let result = calculate_solar_times(40.7128, -74.0060, test_date).unwrap();
+        let result =
+            calculate_solar_times(40.7128, -74.0060, test_date, Default::default()).unwrap();
         assert!(!result.used_extreme_latitude_fallback);
 
-        let result = calculate_solar_times(1.3521, 103.8198, test_date).unwrap();
+        let result =
+            calculate_solar_times(1.3521, 103.8198, test_date, Default::default()).unwrap();
         assert!(!result.used_extreme_latitude_fallback);
     }
 
     #[test]
     fn test_transition_window_ordering() {
         let today = NaiveDate::from_ymd_opt(2024, 6, 21).unwrap();
-        let solar = calculate_solar_times(40.7128, -74.0060, today).unwrap();
+        let solar = calculate_solar_times(40.7128, -74.0060, today, Default::default()).unwrap();
 
-        assert!(solar.sunset_plus_10_start < solar.sunset_time);
-        assert!(solar.sunset_time < solar.sunset_minus_2_end);
-        assert!(solar.sunrise_minus_2_start < solar.sunrise_time);
-        assert!(solar.sunrise_time < solar.sunrise_plus_10_end);
+        assert!(solar.sunset_start < solar.sunset_time);
+        assert!(solar.sunset_time < solar.sunset_end);
+        assert!(solar.sunrise_start < solar.sunrise_time);
+        assert!(solar.sunrise_time < solar.sunrise_end);
 
         assert!(solar.sunset_duration.as_secs() > 0);
         assert!(solar.sunrise_duration.as_secs() > 0);
@@ -169,7 +175,7 @@ mod solar_tests {
                 lon in longitude_strategy()
             ) {
                 let test_date = NaiveDate::from_ymd_opt(2024, 6, 21).unwrap();
-                if let Ok(result) = calculate_solar_times(lat, lon, test_date)
+                if let Ok(result) = calculate_solar_times(lat, lon, test_date, Default::default())
                     && !result.used_extreme_latitude_fallback
                     && lat.abs() < 65.0
                 {
@@ -200,7 +206,7 @@ mod solar_tests {
                 lon in longitude_strategy()
             ) {
                 let test_date = NaiveDate::from_ymd_opt(2024, 6, 21).unwrap();
-                if let Ok(result) = calculate_solar_times(lat, lon, test_date)
+                if let Ok(result) = calculate_solar_times(lat, lon, test_date, Default::default())
                     && !result.used_extreme_latitude_fallback
                 {
                     // Midnight crossing is less common in the morning, but still possible
@@ -232,7 +238,7 @@ mod solar_tests {
                 lon in longitude_strategy()
             ) {
                 let test_date = NaiveDate::from_ymd_opt(2024, 6, 21).unwrap();
-                if let Ok(result) = calculate_solar_times(lat, lon, test_date)
+                if let Ok(result) = calculate_solar_times(lat, lon, test_date, Default::default())
                     && !result.used_extreme_latitude_fallback
                 {
                     // A start later than end in clock terms is a midnight-spanning
@@ -246,43 +252,43 @@ mod solar_tests {
                     };
 
                     let sunset_start_valid = validate_transition_order(
-                        result.sunset_plus_10_start,
+                        result.sunset_start,
                         result.sunset_time
                     );
                     prop_assert!(
                         sunset_start_valid,
                         "Sunset transition start should be valid (start: {:?}, sunset: {:?}, lat: {}, lon: {})",
-                        result.sunset_plus_10_start, result.sunset_time, lat, lon
+                        result.sunset_start, result.sunset_time, lat, lon
                     );
 
                     let sunset_end_valid = validate_transition_order(
                         result.sunset_time,
-                        result.sunset_minus_2_end
+                        result.sunset_end
                     );
                     prop_assert!(
                         sunset_end_valid,
                         "Sunset transition end should be valid (sunset: {:?}, end: {:?}, lat: {}, lon: {})",
-                        result.sunset_time, result.sunset_minus_2_end, lat, lon
+                        result.sunset_time, result.sunset_end, lat, lon
                     );
 
                     let sunrise_start_valid = validate_transition_order(
-                        result.sunrise_minus_2_start,
+                        result.sunrise_start,
                         result.sunrise_time
                     );
                     prop_assert!(
                         sunrise_start_valid,
                         "Sunrise transition start should be valid (start: {:?}, sunrise: {:?}, lat: {}, lon: {})",
-                        result.sunrise_minus_2_start, result.sunrise_time, lat, lon
+                        result.sunrise_start, result.sunrise_time, lat, lon
                     );
 
                     let sunrise_end_valid = validate_transition_order(
                         result.sunrise_time,
-                        result.sunrise_plus_10_end
+                        result.sunrise_end
                     );
                     prop_assert!(
                         sunrise_end_valid,
                         "Sunrise transition end should be valid (sunrise: {:?}, end: {:?}, lat: {}, lon: {})",
-                        result.sunrise_time, result.sunrise_plus_10_end, lat, lon
+                        result.sunrise_time, result.sunrise_end, lat, lon
                     );
                 }
             }
@@ -293,7 +299,7 @@ mod solar_tests {
                 lon in longitude_strategy()
             ) {
                 let test_date = NaiveDate::from_ymd_opt(2024, 6, 21).unwrap();
-                if let Ok(result) = calculate_solar_times(lat, lon, test_date) {
+                if let Ok(result) = calculate_solar_times(lat, lon, test_date, Default::default()) {
                     let now = chrono::Utc::now();
                     let _converted = now.with_timezone(&result.city_timezone);
                     prop_assert!(true, "Timezone conversion should always succeed");
@@ -306,7 +312,7 @@ mod solar_tests {
                 lon in longitude_strategy()
             ) {
                 let today = NaiveDate::from_ymd_opt(2024, 6, 21).unwrap();
-                let _ = calculate_solar_times(lat, lon, today);
+                let _ = calculate_solar_times(lat, lon, today, Default::default());
                 prop_assert!(true, "calculate_solar_times should handle all valid coordinates");
             }
         }
@@ -546,16 +552,16 @@ mod timezone_tests {
 }
 
 mod transition_times_tests {
-    use crate::geo::solar::SolarTimes;
+    use crate::geo::solar::{ElevationBand, SolarTimes, calculate_solar_times, determine_timezone};
     use crate::geo::times::*;
-    use chrono::{DateTime, Local, NaiveDate, NaiveTime, TimeZone};
+    use chrono::{DateTime, Datelike, Local, NaiveDate, NaiveTime, TimeZone};
     use chrono_tz::Tz;
 
     use std::time::Duration as StdDuration;
 
     #[test]
     fn test_geo_transition_times_creation() {
-        let result = GeoTimes::new(51.5074, -0.1278);
+        let result = GeoTimes::new(51.5074, -0.1278, Default::default());
         assert!(result.is_ok());
 
         let times = result.unwrap();
@@ -563,16 +569,93 @@ mod transition_times_tests {
     }
 
     #[test]
+    fn default_band_matches_fixed_ten_to_minus_two_window() {
+        let date = NaiveDate::from_ymd_opt(2024, 3, 21).unwrap();
+        let solar = calculate_solar_times(40.7128, -74.0060, date, Default::default()).unwrap();
+        let dusk_span = solar.civil_dusk - solar.sunset_time;
+        let dawn_span = solar.sunrise_time - solar.civil_dawn;
+        let close = |a: NaiveTime, b: NaiveTime| (a - b).num_milliseconds().abs() <= 2;
+
+        assert!(close(
+            solar.sunset_start,
+            solar.sunset_time - dusk_span * 10 / 6
+        ));
+        assert!(close(
+            solar.sunset_end,
+            solar.sunset_time + dusk_span * 2 / 6
+        ));
+        assert!(close(
+            solar.sunrise_start,
+            solar.sunrise_time - dawn_span * 2 / 6
+        ));
+        assert!(close(
+            solar.sunrise_end,
+            solar.sunrise_time + dawn_span * 10 / 6
+        ));
+    }
+
+    #[test]
+    fn custom_band_moves_both_ends_of_the_window() {
+        let date = NaiveDate::from_ymd_opt(2024, 3, 21).unwrap();
+        let band = ElevationBand {
+            day: 3.0,
+            night: -6.0,
+        };
+        let default = calculate_solar_times(40.7128, -74.0060, date, Default::default()).unwrap();
+        let solar = calculate_solar_times(40.7128, -74.0060, date, band).unwrap();
+
+        assert!(default.sunset_start < solar.sunset_start);
+        assert!(solar.sunset_start < solar.sunset_time);
+        assert!(solar.sunrise_time < solar.sunrise_end);
+        assert!(solar.sunrise_end < default.sunrise_end);
+        assert!((solar.sunset_end - solar.civil_dusk).num_seconds().abs() <= 1);
+        assert!((solar.sunrise_start - solar.civil_dawn).num_seconds().abs() <= 1);
+    }
+
+    #[test]
+    fn band_extremes_keep_forward_windows_and_a_night_between_them() {
+        for (day, night) in [(10.0, -6.0), (3.0, -6.0), (10.0, 0.0), (0.0, -6.0)] {
+            let band = ElevationBand { day, night };
+            for lat in [0.0, 40.0, 55.0, -55.0, 65.0] {
+                let tz = determine_timezone(lat, 0.0);
+                let mut date = NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
+                while date.year() == 2024 {
+                    let solar = calculate_solar_times(lat, 0.0, date, band).unwrap();
+                    let times =
+                        GeoTimes::from_solar_result(&solar, date, noon_local(tz, date), lat, 0.0)
+                            .unwrap();
+                    assert!(
+                        times.sunset_start < times.sunset_end,
+                        "{date} {lat} {band:?}"
+                    );
+                    assert!(
+                        times.sunrise_start < times.sunrise_end,
+                        "{date} {lat} {band:?}"
+                    );
+                    if times.sunrise_start > times.sunset_start {
+                        assert!(
+                            times.sunset_end <= times.sunrise_start,
+                            "{date} {lat} {band:?}"
+                        );
+                    }
+                    date = date.succ_opt().unwrap();
+                }
+            }
+        }
+    }
+
+    #[test]
     fn test_timezone_preservation() {
         let solar_result = SolarTimes {
+            band: Default::default(),
             sunset_time: NaiveTime::from_hms_opt(19, 30, 0).unwrap(),
             sunrise_time: NaiveTime::from_hms_opt(5, 30, 0).unwrap(),
             sunset_duration: StdDuration::from_secs(3600),
             sunrise_duration: StdDuration::from_secs(3600),
-            sunset_plus_10_start: NaiveTime::from_hms_opt(19, 0, 0).unwrap(),
-            sunset_minus_2_end: NaiveTime::from_hms_opt(20, 0, 0).unwrap(),
-            sunrise_minus_2_start: NaiveTime::from_hms_opt(5, 0, 0).unwrap(),
-            sunrise_plus_10_end: NaiveTime::from_hms_opt(6, 0, 0).unwrap(),
+            sunset_start: NaiveTime::from_hms_opt(19, 0, 0).unwrap(),
+            sunset_end: NaiveTime::from_hms_opt(20, 0, 0).unwrap(),
+            sunrise_start: NaiveTime::from_hms_opt(5, 0, 0).unwrap(),
+            sunrise_end: NaiveTime::from_hms_opt(6, 0, 0).unwrap(),
             civil_dawn: NaiveTime::from_hms_opt(4, 45, 0).unwrap(),
             civil_dusk: NaiveTime::from_hms_opt(20, 15, 0).unwrap(),
             golden_hour_start: NaiveTime::from_hms_opt(18, 30, 0).unwrap(),
@@ -617,13 +700,12 @@ mod transition_times_tests {
     /// the date whose sunset or sunrise window straddles the boundary.
     fn assert_cycle_order_on_crossing(lat: f64, lon: f64, wraps: impl Fn(&SolarTimes) -> bool) {
         use crate::core::period::Period;
-        use crate::geo::solar::{calculate_solar_times, determine_timezone};
 
         let tz = determine_timezone(lat, lon);
         let end = NaiveDate::from_ymd_opt(2026, 12, 31).unwrap();
         let mut date = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
         let crossing = loop {
-            let solar = calculate_solar_times(lat, lon, date).unwrap();
+            let solar = calculate_solar_times(lat, lon, date, Default::default()).unwrap();
             if wraps(&solar) {
                 break date;
             }
@@ -634,7 +716,7 @@ mod transition_times_tests {
             );
         };
 
-        let solar = calculate_solar_times(lat, lon, crossing).unwrap();
+        let solar = calculate_solar_times(lat, lon, crossing, Default::default()).unwrap();
         let mut times =
             GeoTimes::from_solar_result(&solar, crossing, noon_local(tz, crossing), lat, lon)
                 .unwrap();
@@ -660,7 +742,7 @@ mod transition_times_tests {
         for (instant, expected) in walk {
             if times.needs_recalculation(instant) {
                 let date = instant.with_timezone(&tz).date_naive();
-                let solar = calculate_solar_times(lat, lon, date).unwrap();
+                let solar = calculate_solar_times(lat, lon, date, Default::default()).unwrap();
                 times = GeoTimes::from_solar_result(&solar, date, instant, lat, lon).unwrap();
             }
             let period = times.current_period(instant);
@@ -687,15 +769,13 @@ mod transition_times_tests {
     /// in either wrap direction, on any date.
     #[test]
     fn transition_windows_stay_forward_intervals_year_round() {
-        use crate::geo::solar::{calculate_solar_times, determine_timezone};
-
         for (lat, lon) in [(HIGH_LAT, SUNSET_WRAP_LON), (HIGH_LAT, SUNRISE_WRAP_LON)] {
             let tz = determine_timezone(lat, lon);
             let end = NaiveDate::from_ymd_opt(2026, 12, 31).unwrap();
             let mut date = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
 
             while date <= end {
-                let solar = calculate_solar_times(lat, lon, date).unwrap();
+                let solar = calculate_solar_times(lat, lon, date, Default::default()).unwrap();
                 let times =
                     GeoTimes::from_solar_result(&solar, date, noon_local(tz, date), lat, lon)
                         .unwrap();
@@ -722,7 +802,7 @@ mod transition_times_tests {
     #[test]
     fn high_latitude_sunset_is_not_skipped() {
         assert_cycle_order_on_crossing(HIGH_LAT, SUNSET_WRAP_LON, |s| {
-            s.sunset_minus_2_end < s.sunset_plus_10_start
+            s.sunset_end < s.sunset_start
         });
     }
 
@@ -730,7 +810,7 @@ mod transition_times_tests {
     #[test]
     fn high_latitude_sunrise_is_not_skipped() {
         assert_cycle_order_on_crossing(HIGH_LAT, SUNRISE_WRAP_LON, |s| {
-            s.sunrise_minus_2_start > s.sunrise_plus_10_end
+            s.sunrise_start > s.sunrise_end
         });
     }
 }

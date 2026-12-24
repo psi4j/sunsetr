@@ -129,7 +129,7 @@ pub fn handle_set_command(
                     log_indented!("night_temp, day_temp, night_gamma, day_gamma, update_interval");
                     log_indented!("static_temp, static_gamma");
                     log_indented!("sunset, sunrise, transition_duration");
-                    log_indented!("latitude, longitude");
+                    log_indented!("latitude, longitude, day_elevation, night_elevation");
                 } else {
                     let error_msg = e.to_string();
                     if let Some((first_line, rest)) = error_msg.split_once('\n') {
@@ -686,6 +686,28 @@ fn validate_field_value(field: &str, value: &str) -> Result<String> {
             Ok(interval.to_string())
         }
 
+        "day_elevation" | "night_elevation" => {
+            let elevation = field_value
+                .as_float()
+                .or_else(|| field_value.as_integer().map(|i| i as f64))
+                .context("Elevation must be a number (degrees)")?;
+            let (min, max) = if field == "day_elevation" {
+                (
+                    crate::common::constants::MINIMUM_DAY_ELEVATION,
+                    crate::common::constants::MAXIMUM_DAY_ELEVATION,
+                )
+            } else {
+                (
+                    crate::common::constants::MINIMUM_NIGHT_ELEVATION,
+                    crate::common::constants::MAXIMUM_NIGHT_ELEVATION,
+                )
+            };
+            if !(min..=max).contains(&elevation) {
+                anyhow::bail!("Elevation must be between {} and {} degrees", min, max);
+            }
+            Ok(elevation.to_string())
+        }
+
         "smoothing" => {
             let bool_value = field_value.as_bool().context("Must be true or false")?;
             Ok(bool_value.to_string())
@@ -798,6 +820,8 @@ pub fn display_help() {
     log_indented!("transition_duration  Transition time in minutes");
     log_indented!("latitude             Geographic latitude (-90 to 90)");
     log_indented!("longitude            Geographic longitude (-180 to 180)");
+    log_indented!("day_elevation        Sun elevation where day values begin (0 to 10)");
+    log_indented!("night_elevation      Sun elevation where night values begin (-6 to 0)");
     log_block_start!("Aliases (require running instance):");
     log_indented!("current_temp         Resolves to active period's temp field");
     log_indented!("current_gamma        Resolves to active period's gamma field");
