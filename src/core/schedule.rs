@@ -293,6 +293,8 @@ mod tests {
             adaptive_interval: crate::common::constants::DEFAULT_ADAPTIVE_INTERVAL_MS,
             latitude: None,
             longitude: None,
+            day_elevation: crate::common::constants::DEFAULT_DAY_ELEVATION,
+            night_elevation: crate::common::constants::DEFAULT_NIGHT_ELEVATION,
             sunset: Some(sunset.to_string()),
             sunrise: Some(sunrise.to_string()),
             night_temp: 3300,

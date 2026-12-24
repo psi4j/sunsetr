@@ -97,6 +97,20 @@ latitude = 29.424122   # just switch these up
 longitude = -98.493629 # `sunsetr --debug` to see the times/duration
 ```
 
+## Transition Elevations
+
+In geo mode, the sun's elevation above the horizon decides when transitions run. By default the sunset transition starts when the sun is about 10° up and ends when it is about 2° below the horizon. Sunrise runs the same range in reverse.
+
+```toml
+#[Geolocation]
+day_elevation = 10   # Day values at or above this elevation
+night_elevation = -2 # Night values at or below this elevation
+```
+
+For a later sunset transition that ends at civil dusk, try `day_elevation = 3` and `night_elevation = -6`.
+
+`day_elevation` accepts 0 to 10 and `night_elevation` accepts -6 to 0, with at least 1 degree between them. Times are estimated from the length of civil twilight, so they are approximate away from the horizon. Run `sunsetr --debug` to see the resulting times.
+
 ## Privacy-Focused Geographic Configuration
 
 If you version control your configuration files (e.g., in a dotfiles repository), you may not want to expose your geographic location. sunsetr supports storing coordinates in a separate `geo.toml` file that you can keep private:

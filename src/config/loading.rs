@@ -177,6 +177,8 @@ impl RawConfig {
             sunrise: self.sunrise,
             latitude: self.latitude,
             longitude: self.longitude,
+            day_elevation: self.day_elevation.unwrap_or(DEFAULT_DAY_ELEVATION),
+            night_elevation: self.night_elevation.unwrap_or(DEFAULT_NIGHT_ELEVATION),
         })
     }
 }

@@ -226,6 +226,8 @@ pub struct RawConfig {
     // Geolocation
     pub latitude: Option<f64>,
     pub longitude: Option<f64>,
+    pub day_elevation: Option<f64>,
+    pub night_elevation: Option<f64>,
 
     // Deprecated and ignored
     pub start_hyprsunset: Option<bool>,
@@ -269,6 +271,8 @@ pub struct Config {
     // Geolocation
     pub latitude: Option<f64>,
     pub longitude: Option<f64>,
+    pub day_elevation: f64,
+    pub night_elevation: f64,
 }
 
 impl RawConfig {
@@ -321,6 +325,14 @@ impl Config {
     /// Path to geo.toml, alongside sunsetr.toml.
     pub fn get_geo_path() -> Result<PathBuf> {
         Ok(loading::get_config_base_dir()?.join("geo.toml"))
+    }
+
+    /// Sun elevations bounding geo mode transitions.
+    pub fn elevation_band(&self) -> crate::geo::solar::ElevationBand {
+        crate::geo::solar::ElevationBand {
+            day: self.day_elevation,
+            night: self.night_elevation,
+        }
     }
 
     pub fn load() -> Result<Self> {
@@ -438,6 +450,12 @@ impl Config {
                         lon_dir
                     );
                 }
+
+                log_indented!(
+                    "Transition elevations: {:+}° to {:+}°",
+                    self.day_elevation,
+                    self.night_elevation
+                );
 
                 log_indented!("Night: {}K @ {}% gamma", self.night_temp, self.night_gamma);
                 log_indented!("Day: {}K @ {}% gamma", self.day_temp, self.day_gamma);

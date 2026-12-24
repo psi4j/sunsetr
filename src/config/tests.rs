@@ -32,6 +32,8 @@ fn create_test_config(
         adaptive_interval: None,
         latitude: None,
         longitude: None,
+        day_elevation: None,
+        night_elevation: None,
         sunset: Some(sunset.to_string()),
         sunrise: Some(sunrise.to_string()),
         night_temp,
@@ -1148,6 +1150,8 @@ mod property_tests {
                 adaptive_interval: self.adaptive_interval,
                 latitude: self.latitude,
                 longitude: self.longitude,
+                day_elevation: None,
+                night_elevation: None,
                 sunset: self.sunset,
                 sunrise: self.sunrise,
                 night_temp: self.night_temp,
@@ -1835,4 +1839,30 @@ mod set_field {
         let doc: DocumentMut = content.parse().unwrap();
         assert_eq!(doc.to_string(), content);
     }
+}
+
+#[test]
+fn elevation_defaults_and_validation() {
+    let load = |extra: &str| {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("sunsetr.toml");
+        let content =
+            format!("transition_mode = \"geo\"\nlatitude = 40.7\nlongitude = -74.0\n{extra}");
+        fs::write(&path, content).unwrap();
+        Config::load_from_path(&path)
+    };
+
+    let default = load("").unwrap();
+    assert_eq!(default.day_elevation, DEFAULT_DAY_ELEVATION);
+    assert_eq!(default.night_elevation, DEFAULT_NIGHT_ELEVATION);
+
+    let custom = load("day_elevation = 3\nnight_elevation = -5.5\n").unwrap();
+    assert_eq!(custom.day_elevation, 3.0);
+    assert_eq!(custom.night_elevation, -5.5);
+
+    assert!(load("day_elevation = 11\n").is_err());
+    assert!(load("night_elevation = -7\n").is_err());
+    assert!(load("day_elevation = -3\n").is_err());
+    assert!(load("night_elevation = 1\n").is_err());
+    assert!(load("day_elevation = 0.5\nnight_elevation = 0\n").is_err());
 }

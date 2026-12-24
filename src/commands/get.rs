@@ -106,7 +106,7 @@ pub fn handle_get_command(fields: &[String], target: Option<&str>, json: bool) -
                     log_indented!("night_temp, day_temp, night_gamma, day_gamma, update_interval");
                     log_indented!("static_temp, static_gamma");
                     log_indented!("sunset, sunrise, transition_duration");
-                    log_indented!("latitude, longitude");
+                    log_indented!("latitude, longitude, day_elevation, night_elevation");
                     log_end!();
                     std::process::exit(1);
                 }
@@ -186,6 +186,8 @@ fn get_all_field_names() -> Vec<String> {
         "transition_duration".to_string(),
         "latitude".to_string(),
         "longitude".to_string(),
+        "day_elevation".to_string(),
+        "night_elevation".to_string(),
     ]
 }
 
@@ -237,6 +239,8 @@ pub fn display_help() {
     log_indented!("transition_duration  Transition time in minutes");
     log_indented!("latitude             Geographic latitude (-90 to 90)");
     log_indented!("longitude            Geographic longitude (-180 to 180)");
+    log_indented!("day_elevation        Sun elevation where day values begin (0 to 10)");
+    log_indented!("night_elevation      Sun elevation where night values begin (-6 to 0)");
     log_block_start!("Examples:");
     log_indented!("# Get single field value");
     log_indented!("sunsetr get night_temp");

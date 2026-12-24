@@ -41,6 +41,7 @@ vim ~/.config/sunsetr/sunsetr.toml
 - Update interval (`update_interval`)
 - Transition mode changes (`transition_mode`)
 - Coordinates (`latitude`, `longitude`)
+- Transition elevations (`day_elevation`, `night_elevation`)
 - Timing values (`sunset`, `sunrise`, `transition_duration`)
 - Smoothing settings (`smoothing`, `startup_duration`, `shutdown_duration`)
 

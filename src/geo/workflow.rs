@@ -38,7 +38,7 @@ impl GeoWorkflow {
         }
         let target = target.unwrap();
 
-        let coords = self.select_city()?;
+        let coords = self.select_city(&target)?;
         if coords.is_none() {
             return Ok(GeoSelectionResult::Cancelled);
         }
@@ -106,7 +106,7 @@ impl GeoWorkflow {
 
     /// Run interactive city selection, returning `(latitude, longitude, city_name)`
     /// or `None` if the user cancels.
-    fn select_city(&self) -> Result<Option<(f64, f64, String)>> {
+    fn select_city(&self, target: &ConfigTarget) -> Result<Option<(f64, f64, String)>> {
         use anyhow::Context;
 
         let (mut latitude, longitude, city_name) = match select_city_interactive() {
@@ -142,7 +142,16 @@ impl GeoWorkflow {
         let now_in_tz = now.with_timezone(&city_tz);
         let today = now_in_tz.date_naive();
 
-        match crate::geo::solar::calculate_solar_times(latitude, longitude, today) {
+        let target_name = match target {
+            ConfigTarget::Default => "default",
+            ConfigTarget::Preset(name) => name,
+        };
+        let band = crate::commands::resolve_target_config_path(Some(target_name))
+            .and_then(|path| Config::load_from_path(&path))
+            .map(|config| config.elevation_band())
+            .unwrap_or_default();
+
+        match crate::geo::solar::calculate_solar_times(latitude, longitude, today, band) {
             Ok(solar) => {
                 log_block_start!(
                     "Sun times for {} ({:.4}°{}, {:.4}°{})",
@@ -178,7 +187,7 @@ impl GeoWorkflow {
                 );
 
                 if self.debug_enabled {
-                    let _ = log_solar_debug_info(latitude, longitude);
+                    let _ = log_solar_debug_info(latitude, longitude, band);
                 }
             }
             Err(e) => {

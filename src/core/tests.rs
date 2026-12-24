@@ -68,6 +68,8 @@ fn static_mode_config() -> Config {
         transition_duration: crate::common::constants::DEFAULT_TRANSITION_DURATION_MIN,
         latitude: None,
         longitude: None,
+        day_elevation: crate::common::constants::DEFAULT_DAY_ELEVATION,
+        night_elevation: crate::common::constants::DEFAULT_NIGHT_ELEVATION,
     }
 }
 
@@ -91,6 +93,8 @@ fn geo_adaptive_config() -> Config {
         transition_duration: crate::common::constants::DEFAULT_TRANSITION_DURATION_MIN,
         latitude: Some(51.5074),
         longitude: Some(-0.1278),
+        day_elevation: crate::common::constants::DEFAULT_DAY_ELEVATION,
+        night_elevation: crate::common::constants::DEFAULT_NIGHT_ELEVATION,
     }
 }
 
@@ -233,6 +237,7 @@ fn adaptive_interval_uses_coordinate_frame_for_geo() {
     use std::time::Duration as StdDuration;
 
     let solar_result = SolarTimes {
+        band: Default::default(),
         sunset_time: NaiveTime::from_hms_opt(19, 30, 0).unwrap(),
         sunrise_time: NaiveTime::from_hms_opt(5, 30, 0).unwrap(),
         sunset_duration: StdDuration::from_secs(3600),

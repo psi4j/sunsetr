@@ -386,6 +386,8 @@ mod tests {
             transition_duration: DEFAULT_TRANSITION_DURATION_MIN,
             latitude: None,
             longitude: None,
+            day_elevation: crate::common::constants::DEFAULT_DAY_ELEVATION,
+            night_elevation: crate::common::constants::DEFAULT_NIGHT_ELEVATION,
         }
     }
 

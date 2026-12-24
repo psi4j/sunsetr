@@ -6,14 +6,16 @@ use anyhow::Result;
 use chrono::{Local, NaiveDate, NaiveTime, Offset, TimeZone};
 use chrono_tz::Tz;
 
+use crate::geo::solar::ElevationBand;
+
 /// Log a detailed solar calculation breakdown for the given coordinates.
-pub fn log_solar_debug_info(latitude: f64, longitude: f64) -> Result<()> {
+pub fn log_solar_debug_info(latitude: f64, longitude: f64, band: ElevationBand) -> Result<()> {
     let city_tz = crate::geo::solar::determine_timezone(latitude, longitude);
     let now = crate::time::source::now();
     let now_in_tz = now.with_timezone(&city_tz);
     let today = now_in_tz.date_naive();
 
-    let solar_result = crate::geo::solar::calculate_solar_times(latitude, longitude, today)?;
+    let solar_result = crate::geo::solar::calculate_solar_times(latitude, longitude, today, band)?;
 
     if solar_result.used_extreme_latitude_fallback {
         log_pipe!();
@@ -149,7 +151,8 @@ pub fn log_solar_debug_info(latitude: f64, longitude: f64) -> Result<()> {
         format_time_with_optional_local(solar_result.civil_dawn, &city_tz, today, "%H:%M:%S")
     );
     log_indented!(
-        " Transition start (-2°): {}",
+        "{:>23}: {}",
+        format!("Transition start ({:+}°)", band.night),
         format_time_with_optional_local(solar_result.sunrise_start, &city_tz, today, "%H:%M:%S")
     );
     log_indented!(
@@ -161,7 +164,8 @@ pub fn log_solar_debug_info(latitude: f64, longitude: f64) -> Result<()> {
         format_time_with_optional_local(solar_result.golden_hour_end, &city_tz, today, "%H:%M:%S")
     );
     log_indented!(
-        "  Transition end (+10°): {}",
+        "{:>23}: {}",
+        format!("Transition end ({:+}°)", band.day),
         format_time_with_optional_local(solar_result.sunrise_end, &city_tz, today, "%H:%M:%S")
     );
     log_indented!(
@@ -178,7 +182,8 @@ pub fn log_solar_debug_info(latitude: f64, longitude: f64) -> Result<()> {
     log_indented!("--- Sunset (descending) ---");
 
     log_indented!(
-        "Transition start (+10°): {}",
+        "{:>23}: {}",
+        format!("Transition start ({:+}°)", band.day),
         format_time_with_optional_local(solar_result.sunset_start, &city_tz, today, "%H:%M:%S")
     );
     log_indented!(
@@ -195,7 +200,8 @@ pub fn log_solar_debug_info(latitude: f64, longitude: f64) -> Result<()> {
         format_time_with_optional_local(solar_result.sunset_time, &city_tz, today, "%H:%M:%S")
     );
     log_indented!(
-        "   Transition end (-2°): {}",
+        "{:>23}: {}",
+        format!("Transition end ({:+}°)", band.night),
         format_time_with_optional_local(solar_result.sunset_end, &city_tz, today, "%H:%M:%S")
     );
     log_indented!(

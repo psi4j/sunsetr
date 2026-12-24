@@ -110,6 +110,8 @@ transition_duration = {DEFAULT_TRANSITION_DURATION_MIN}
 
 #[Geolocation]
 # See https://psi4j.github.io/sunsetr/configuration/geographic.html
+day_elevation = {DEFAULT_DAY_ELEVATION}
+night_elevation = {DEFAULT_NIGHT_ELEVATION}
 "##
     );
 

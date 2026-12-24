@@ -7,12 +7,12 @@
 //! ## Solar elevation angles
 //!
 //! Transitions are computed from these elevation angles:
-//! - +10 degrees: transition start (sunset) / end (sunrise)
+//! - `day_elevation` (default +10 degrees): transition start (sunset) / end (sunrise)
 //! - 0 degrees: actual sunrise/sunset (geometric horizon)
-//! - -2 degrees: transition end (sunset) / start (sunrise)
+//! - `night_elevation` (default -2 degrees): transition end (sunset) / start (sunrise)
 //! - -6 degrees: civil twilight, used for baseline calculations
 //!
-//! The +10 to -2 degree band gives longer, more natural sunset/sunrise
+//! The default +10 to -2 degree band gives longer, more natural sunset/sunrise
 //! transition windows than the traditional 0 to -6 degree civil twilight band.
 //!
 //! ## Extreme latitudes
@@ -25,9 +25,29 @@ use anyhow::Result;
 use chrono::{Datelike, NaiveDate, NaiveTime};
 use std::time::Duration;
 
+use crate::common::constants::{DEFAULT_DAY_ELEVATION, DEFAULT_NIGHT_ELEVATION};
+
+/// Sun elevations, in degrees, that bound a transition: full day values at or above
+/// `day`, full night values at or below `night`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ElevationBand {
+    pub day: f64,
+    pub night: f64,
+}
+
+impl Default for ElevationBand {
+    fn default() -> Self {
+        Self {
+            day: DEFAULT_DAY_ELEVATION,
+            night: DEFAULT_NIGHT_ELEVATION,
+        }
+    }
+}
+
 /// Solar timing for one location and date, in the location's timezone.
 #[derive(Debug, Clone)]
 pub struct SolarTimes {
+    pub band: ElevationBand,
     pub sunset_time: NaiveTime,
     pub sunrise_time: NaiveTime,
     pub sunset_duration: Duration,
@@ -74,6 +94,7 @@ pub fn calculate_solar_times(
     latitude: f64,
     longitude: f64,
     date: NaiveDate,
+    band: ElevationBand,
 ) -> Result<SolarTimes, anyhow::Error> {
     use sunrise::{Coordinates, DawnType, SolarDay, SolarEvent};
     let city_tz = determine_timezone(latitude, longitude);
@@ -189,61 +210,34 @@ pub fn calculate_solar_times(
         (false, 30)
     };
 
-    let (sunset_start, sunset_end, sunset_duration) = if used_fallback {
+    // The fallback duration spans the default 12 degree band. Otherwise civil twilight
+    // gives the time the sun takes to cover 6 degrees.
+    let (sunset_span, sunrise_span, span_degrees) = if used_fallback {
         let fallback_duration = chrono::Duration::minutes(fallback_minutes as i64);
-        let plus_10_duration = fallback_duration * 10 / 12;
-        let minus_2_duration = fallback_duration * 2 / 12;
-
-        let start = sunset_time - plus_10_duration;
-        let end = sunset_time + minus_2_duration;
-        let millis = fallback_duration.num_milliseconds().max(0) as u64;
-        let duration = std::time::Duration::from_millis(millis);
-
-        (start, end, duration)
+        (fallback_duration, fallback_duration, 12.0)
     } else {
-        let duration_to_plus_10 = sunset_to_civil_dusk_duration * 10 / 6;
-        let duration_to_minus_2 = sunset_to_civil_dusk_duration * 2 / 6;
-
-        let start = sunset_time - duration_to_plus_10;
-        let end = sunset_time + duration_to_minus_2;
-
-        let total_duration = if end > start {
-            let millis = end.signed_duration_since(start).num_milliseconds().max(0) as u64;
-            std::time::Duration::from_millis(millis)
-        } else {
-            std::time::Duration::from_millis(30 * 60 * 1000)
-        };
-
-        (start, end, total_duration)
+        (
+            sunset_to_civil_dusk_duration,
+            civil_dawn_to_sunrise_duration,
+            6.0,
+        )
+    };
+    let time_to_cover = |span: chrono::Duration, degrees: f64| {
+        let millis = span.num_milliseconds() as f64 * degrees / span_degrees;
+        chrono::Duration::milliseconds(millis.round() as i64)
+    };
+    let window_duration = |span: chrono::Duration| {
+        let millis = time_to_cover(span, band.day - band.night).num_milliseconds();
+        Duration::from_millis(millis.max(0) as u64)
     };
 
-    let (sunrise_start, sunrise_end, sunrise_duration) = if used_fallback {
-        let fallback_duration = chrono::Duration::minutes(fallback_minutes as i64);
-        let minus_2_duration = fallback_duration * 2 / 12;
-        let plus_10_duration = fallback_duration * 10 / 12;
+    let sunset_start = sunset_time - time_to_cover(sunset_span, band.day);
+    let sunset_end = sunset_time - time_to_cover(sunset_span, band.night);
+    let sunset_duration = window_duration(sunset_span);
 
-        let start = sunrise_time - minus_2_duration;
-        let end = sunrise_time + plus_10_duration;
-        let millis = fallback_duration.num_milliseconds().max(0) as u64;
-        let duration = std::time::Duration::from_millis(millis);
-
-        (start, end, duration)
-    } else {
-        let duration_from_minus_2 = civil_dawn_to_sunrise_duration * 2 / 6;
-        let duration_from_plus_10 = civil_dawn_to_sunrise_duration * 10 / 6;
-
-        let start = sunrise_time - duration_from_minus_2;
-        let end = sunrise_time + duration_from_plus_10;
-
-        let total_duration = if end > start {
-            let millis = end.signed_duration_since(start).num_milliseconds().max(0) as u64;
-            std::time::Duration::from_millis(millis)
-        } else {
-            std::time::Duration::from_millis(30 * 60 * 1000)
-        };
-
-        (start, end, total_duration)
-    };
+    let sunrise_start = sunrise_time + time_to_cover(sunrise_span, band.night);
+    let sunrise_end = sunrise_time + time_to_cover(sunrise_span, band.day);
+    let sunrise_duration = window_duration(sunrise_span);
 
     let golden_hour_start = if used_fallback {
         sunset_time - chrono::Duration::minutes(fallback_minutes as i64 / 2)
@@ -271,6 +265,7 @@ pub fn calculate_solar_times(
     };
 
     Ok(SolarTimes {
+        band,
         sunset_time,
         sunrise_time,
         sunset_duration,
